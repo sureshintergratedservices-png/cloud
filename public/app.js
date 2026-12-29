@@ -97,3 +97,5 @@ async function loadMyLeads(){const d=await api('leads');$('#my-leads').innerHTML
 async function loadMyPayments(){const d=await api('payments');$('#my-payments').innerHTML=`<table><thead><tr><th>Date</th><th>UTR</th><th>Amount</th><th>Status</th><th>Note</th></tr></thead><tbody>${d.payments.map(p=>`<tr><td>${esc(p.created_at)}</td><td>${esc(p.utr)}</td><td>${money(p.amount_paise)}</td><td><span class="pill ${p.status}">${p.status}</span></td><td>${esc(p.admin_note||'—')}</td></tr>`).join('')}</tbody></table>`;}
 $('#password-form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{await api('change-password',{method:'POST',body:JSON.stringify({currentPassword:f.get('currentPassword'),newPassword:f.get('newPassword')})});e.target.reset();me.mustChangePassword=false;showApp();notify('Password updated successfully. Welcome to SIS B2B.');await loadDashboard();}catch(err){notify(err.message,true);}};
 boot();
+
+// Redeploy Pages to apply updated SIS OTP mailer endpoint.
