@@ -30,9 +30,13 @@ export async function onRequest({request,env}){
    const otpHash=b64u(digest),now=Date.now();
    await env.DB.prepare('INSERT INTO login_otps(email,user_id,otp_hash,expires_at,attempts,last_sent_at) VALUES(?,?,?,?,0,?) ON CONFLICT(email) DO UPDATE SET user_id=excluded.user_id,otp_hash=excluded.otp_hash,expires_at=excluded.expires_at,attempts=0,last_sent_at=excluded.last_sent_at').bind(email,u.id,otpHash,now+300000,now).run();
    const sent=await fetch(env.OTP_MAILER_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:env.OTP_MAILER_SECRET,to:email,otp})});
-   if(!sent.ok){await env.DB.prepare('DELETE FROM login_otps WHERE email=?').bind(email).run();return json({error:'Could not send OTP. Please try again later.'},502);}
-   const result=await sent.json().catch(()=>({ok:false}));
-   if(!result.ok){await env.DB.prepare('DELETE FROM login_otps WHERE email=?').bind(email).run();return json({error:'Could not send OTP. Please try again later.'},502);}
+   const mailerText=await sent.text();
+   let result={};try{result=JSON.parse(mailerText);}catch{}
+   if(!sent.ok||!result.ok){
+    await env.DB.prepare('DELETE FROM login_otps WHERE email=?').bind(email).run();
+    const reason=String(result.error||(!sent.ok?'Mailer HTTP '+sent.status:'Mailer returned an invalid response')).slice(0,120);
+    return json({error:'OTP mailer failed: '+reason},502);
+   }
    return json({ok:true,message:'If this email is registered, an OTP will be sent.'});
   }
   if(path==='verify-otp'&&method==='POST'){
