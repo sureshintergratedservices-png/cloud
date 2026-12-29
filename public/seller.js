@@ -33,13 +33,19 @@ async function renderAccountSummary(){
  const approved=allPays.filter(p=>p.status==='approved').reduce((n,p)=>n+Number(p.amount_paise||0),0);
  const pending=allPays.filter(p=>p.status==='pending').reduce((n,p)=>n+Number(p.amount_paise||0),0);
  const rejected=allPays.filter(p=>p.status==='rejected').reduce((n,p)=>n+Number(p.amount_paise||0),0);
- const active=allSubs.find(s=>s.status==='active'&&new Date(s.start_at)<=new Date()&&new Date(s.end_at)>new Date());
- const used=sellerLeadRows.filter(l=>active&&new Date(l.assigned_at)>=new Date(active.start_at)&&new Date(l.assigned_at)<new Date(active.end_at)).length;
- const limit=Number(active?.lead_limit||0),price=Number(active?.amount_paise||0),unit=limit>0?price/limit:0,spent=limit>0?Math.min(price,used*unit):0;
- const remainMoney=limit>0?Math.max(0,price-spent):null,remainLeads=limit>0?Math.max(0,limit-used):null;
+ const now=Date.now();
+ const active=allSubs.find(s=>s.status==='active'&&new Date(s.start_at).getTime()<=now&&new Date(s.end_at).getTime()>now);
+ const duration=active?Math.max(1,new Date(active.end_at).getTime()-new Date(active.start_at).getTime()):0;
+ const elapsed=active?Math.min(duration,Math.max(0,now-new Date(active.start_at).getTime())):0;
+ const dailyRate=active&&duration?Number(active.amount_paise||0)/(duration/86400000):0;
+ const spent=active?Math.min(Number(active.amount_paise||0),dailyRate*(elapsed/86400000)):0;
+ const remainMoney=active?Math.max(0,Number(active.amount_paise||0)-spent):null;
+ const used=active?sellerLeadRows.filter(l=>new Date(l.assigned_at)>=new Date(active.start_at)&&new Date(l.assigned_at)<new Date(active.end_at)).length:0;
+ const limit=Number(active?.lead_limit||0),remainLeads=active?(limit>0?Math.max(0,limit-used):null):null;
  const last=allSubs.reduce((v,s)=>!v||new Date(s.end_at)>new Date(v)?s.end_at:v,null);
- $('#account-summary').innerHTML='<div class="stats"><div class="stat"><b>'+money(approved)+'</b><span>Total Approved Paid</span></div><div class="stat"><b>'+money(pending)+'</b><span>Payment Pending</span></div><div class="stat"><b>'+money(rejected)+'</b><span>Rejected Payments</span></div><div class="stat"><b>'+sellerLeadRows.length+'</b><span>Total Leads Received</span></div><div class="stat"><b>'+(active?used:'—')+'</b><span>Current Plan Leads Used</span></div><div class="stat"><b>'+(remainLeads===null?'Unlimited':remainLeads)+'</b><span>Current Plan Leads Remaining</span></div></div><p><b>Current Plan Money Used (estimated):</b> '+(active?money(spent):'—')+' · <b>Current Plan Money Remaining (estimated):</b> '+(remainMoney===null?'Not calculated for unlimited plan':money(remainMoney))+'</p><p><b>Last Subscription End Date:</b> '+(last?new Date(last).toLocaleString():'No subscription record')+'</p><p class="muted small">Money used/remaining is an estimate calculated as plan amount ÷ lead quota × leads received. It is not a wallet debit. Unlimited plans do not have a calculated money balance.</p>';
+ $('#account-summary').innerHTML='<div class="stats"><div class="stat"><b>'+money(approved)+'</b><span>Total Approved Paid</span></div><div class="stat"><b>'+money(pending)+'</b><span>Payment Pending</span></div><div class="stat"><b>'+money(rejected)+'</b><span>Rejected Payments</span></div><div class="stat"><b>'+sellerLeadRows.length+'</b><span>Total Leads Received</span></div><div class="stat"><b>'+(active?used:'—')+'</b><span>Current Plan Leads Received</span></div><div class="stat"><b>'+(remainLeads===null?(active?'Unlimited':'—'):remainLeads)+'</b><span>Current Plan Leads Remaining</span></div></div><p><b>Daily Charge (calculated):</b> '+(active?money(dailyRate)+'/day':'—')+' · <b>Charge Used by Days:</b> '+(active?money(spent):'—')+' · <b>Amount Remaining:</b> '+(remainMoney===null?'—':money(remainMoney))+'</p><p><b>Last Subscription End Date:</b> '+(last?new Date(last).toLocaleString():'No subscription record')+'</p><p class="muted small">Daily charge is calculated from the approved plan amount ÷ total plan validity days. Used and remaining amount are time-based, not lead-based. Lead quota is tracked separately.</p>';
 }
+
 async function loadMySubscription(){
  const [s,planData]=await Promise.all([api('subscriptions'),api('seller-plans')]);const plan=planData.plan;
  const current=s.subscriptions.find(x=>x.status==='active'&&new Date(x.start_at)<=new Date()&&new Date(x.end_at)>new Date());
