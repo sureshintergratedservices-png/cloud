@@ -66,7 +66,16 @@ export async function onRequest({request,env}){
   const admin=['admin','staff'].includes(user.role);
   if(path==='dashboard'&&method==='GET'){
    if(admin){const [a,u,p,v]=await Promise.all([env.DB.prepare('SELECT COUNT(*) n FROM assignments').first(),env.DB.prepare("SELECT COUNT(DISTINCT assignment_id) n FROM payments WHERE status='approved'").first(),env.DB.prepare("SELECT COUNT(*) n FROM payments WHERE status='pending'").first(),env.DB.prepare("SELECT COUNT(*) n FROM payments WHERE status='approved'").first()]);return json({assigned:a.n,unlocked:u.n,pending:p.n,approved:v.n});}
-   const [a,u,p,v]=await Promise.all([env.DB.prepare('SELECT COUNT(*) n FROM assignments WHERE seller_id=?').bind(user.id).first(),env.DB.prepare("SELECT COUNT(DISTINCT assignment_id) n FROM payments WHERE seller_id=? AND status='approved'").bind(user.id).first(),env.DB.prepare("SELECT COUNT(*) n FROM payments WHERE seller_id=? AND status='pending'").bind(user.id).first(),env.DB.prepare("SELECT COUNT(*) n FROM payments WHERE seller_id=? AND status='approved'").bind(user.id).first()]);return json({assigned:a.n,unlocked:u.n,pending:p.n,approved:v.n});
+   const now=new Date().toISOString();
+   const [a,p,v,sum,sub]=await Promise.all([
+    env.DB.prepare('SELECT COUNT(*) n FROM assignments WHERE seller_id=?').bind(user.id).first(),
+    env.DB.prepare("SELECT COUNT(*) n FROM subscription_payments WHERE seller_id=? AND status='pending'").bind(user.id).first(),
+    env.DB.prepare("SELECT COUNT(*) n FROM subscription_payments WHERE seller_id=? AND status='approved'").bind(user.id).first(),
+    env.DB.prepare("SELECT COALESCE(SUM(amount_paise),0) n FROM subscription_payments WHERE seller_id=? AND status='approved'").bind(user.id).first(),
+    env.DB.prepare("SELECT * FROM seller_subscriptions WHERE seller_id=? AND status='active' AND start_at<=? AND end_at>? ORDER BY end_at DESC LIMIT 1").bind(user.id,now,now).first()
+   ]);
+   const unlocked=sub?await env.DB.prepare("SELECT COUNT(*) n FROM assignments WHERE seller_id=? AND datetime(assigned_at)>=datetime(?) AND datetime(assigned_at)<datetime(?)").bind(user.id,sub.start_at,sub.end_at).first():{n:0};
+   return json({assigned:a.n,unlocked:unlocked.n,pending:p.n,approved:v.n,paidTotal:sum.n,subscription:sub,remainingDays:sub?Math.max(0,Math.ceil((new Date(sub.end_at)-Date.now())/86400000)):0});
   }
   if(path==='seller-plans'&&method==='GET'){
    if(admin){const r=await env.DB.prepare("SELECT u.id seller_id,u.name,u.login_id,COALESCE(p.billing_cycle,'monthly') billing_cycle,COALESCE(p.price_paise,0) price_paise,COALESCE(p.lead_limit,0) lead_limit,COALESCE(p.custom_days,0) custom_days FROM users u LEFT JOIN seller_plans p ON p.seller_id=u.id WHERE u.role='seller' ORDER BY u.name").all();return json({plans:r.results});}
@@ -149,6 +158,23 @@ export async function onRequest({request,env}){
   if(path==='seller-status'&&method==='POST'){
    if(user.role!=='admin')return json({error:'Only Super Admin can change seller status'},403);const b=await body(request);if(!['active','suspended','blocked'].includes(b.status))return json({error:'Invalid status'},400);await env.DB.prepare("UPDATE users SET status=? WHERE id=? AND role='seller'").bind(b.status,b.sellerId).run();if(b.status!=='active')await env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(b.sellerId).run();return json({ok:true});
   }
+  if(path==='leads-bulk'&&method==='POST'){
+   if(user.role!=='admin')return json({error:'Only Super Admin can import leads'},403);
+   const b=await body(request),rows=Array.isArray(b.rows)?b.rows:[],sellerIds=Array.isArray(b.sellerIds)?[...new Set(b.sellerIds)]:[];
+   if(!rows.length||rows.length>1000||!sellerIds.length||b.consent!==true)return json({error:'Upload 1–1000 rows, select sellers and confirm customer consent'},400);
+   const sellers=[];for(const sid of sellerIds){const s=await env.DB.prepare("SELECT id FROM users WHERE id=? AND role='seller' AND status='active'").bind(sid).first();if(s)sellers.push(s.id);}
+   if(!sellers.length)return json({error:'Select at least one active seller'},400);
+   let imported=0,skipped=0;const errors=[];
+   for(let i=0;i<rows.length;i++){
+    const r=rows[i]||{},name=String(r.name||r.customerName||'').trim(),mobile=String(r.mobile||r.contactNumber||r.phone||'').trim(),city=String(r.city||'').trim(),state=String(r.state||'').trim(),category=String(r.category||r.machineType||r.machine||'Other').trim(),requirement=String(r.requirement||r.remark||r.notes||'').trim(),serial=String(r.serialNo||r.serialNumber||r.srNo||i+1).trim(),budget=String(r.budget||'').trim(),machine=String(r.machineType||r.category||'').trim(),date=String(r.date||r.leadDate||'').trim();
+    if(!name||!mobile||!city||!requirement){skipped++;if(errors.length<10)errors.push({row:i+2,error:'Name, mobile, city and remark/requirement required'});continue;}
+    const lid=id();
+    await env.DB.prepare("INSERT INTO leads(id,serial_no,customer_name,mobile,city,state,category,requirement,notes,budget,machine_type,lead_date,source,consent_to_share,price_paise) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1,0)").bind(lid,serial,name,mobile,city,state,category,requirement,String(r.notes||''),budget,machine,date,'Excel import').run();
+    for(const sid of sellers)await env.DB.prepare("INSERT OR IGNORE INTO assignments(id,lead_id,seller_id) VALUES(?,?,?)").bind(id(),lid,sid).run();
+    imported++;
+   }
+   return json({ok:true,imported,skipped,errors});
+  }
   if(path==='leads'&&method==='POST'){
    if(!admin)return json({error:'Forbidden'},403);const b=await body(request);if(!b.customerName||!b.mobile||!b.city||!b.category||!b.requirement||!Array.isArray(b.sellerIds)||!b.sellerIds.length||!b.consent||!Number.isFinite(b.price)||b.price<=0)return json({error:'Complete all fields, select sellers, and confirm customer consent'},400);
    const lid=id();await env.DB.prepare("INSERT INTO leads(id,customer_name,mobile,city,category,requirement,notes,consent_to_share,price_paise) VALUES(?,?,?,?,?,?,?,?,?)").bind(lid,b.customerName,b.mobile,b.city,b.category,b.requirement,b.notes||'',1,Math.round(b.price*100)).run();
@@ -158,7 +184,7 @@ export async function onRequest({request,env}){
    if(admin){const r=await env.DB.prepare('SELECT l.id,l.category,l.city,l.requirement,l.price_paise,l.created_at,COUNT(a.id) assigned_count FROM leads l LEFT JOIN assignments a ON a.lead_id=l.id GROUP BY l.id ORDER BY l.created_at DESC LIMIT 300').all();return json({leads:r.results});}
    const active=await env.DB.prepare("SELECT * FROM seller_subscriptions WHERE seller_id=? AND status='active' AND start_at<=? AND end_at>? ORDER BY end_at DESC LIMIT 1").bind(user.id,new Date().toISOString(),new Date().toISOString()).first();
    if(!active)return json({leads:[],subscription:null});
-   const r=await env.DB.prepare("SELECT a.id assignment_id,l.category,l.city,l.requirement,l.price_paise,l.created_at,a.assigned_at,1 unlocked, l.customer_name,l.mobile FROM assignments a JOIN leads l ON l.id=a.lead_id WHERE a.seller_id=? AND l.status='active' AND datetime(a.assigned_at)>=datetime(?) AND datetime(a.assigned_at)<datetime(?) ORDER BY a.assigned_at DESC LIMIT ?").bind(user.id,active.start_at,active.end_at,Math.max(1,active.lead_limit||500)).all();return json({leads:r.results,subscription:active});
+   const r=await env.DB.prepare("SELECT a.id assignment_id,l.serial_no,l.category,l.city,l.state,l.requirement,l.price_paise,l.created_at,a.assigned_at,l.customer_name,l.mobile,l.budget,l.machine_type,l.lead_date,l.notes,1 unlocked FROM assignments a JOIN leads l ON l.id=a.lead_id WHERE a.seller_id=? AND l.status='active' AND datetime(a.assigned_at)>=datetime(?) AND datetime(a.assigned_at)<datetime(?) ORDER BY a.assigned_at DESC LIMIT ?").bind(user.id,active.start_at,active.end_at,Math.max(1,active.lead_limit||500)).all();return json({leads:r.results,subscription:active});
   }
   if(path==='payments'&&method==='POST'){
    if(user.role!=='seller')return json({error:'Only sellers can submit payment references'},403);const b=await body(request);if(!b.assignmentId||!b.utr||String(b.utr).length<6)return json({error:'Assignment and valid UTR are required'},400);
