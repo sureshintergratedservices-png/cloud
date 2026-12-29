@@ -60,7 +60,7 @@
       if (!response.ok) throw new Error(data.error || ((verify ? 'Verification' : 'OTP request') + ' failed (' + response.status + ')'));
       if (verify) {
         status.textContent = 'Login successful. Opening dashboard...';
-        await window.SIS_login(data);
+        window.location.reload();
       } else {
         status.textContent = data.message || 'OTP request processed. Gmail inbox aur Spam check karo.';
       }
