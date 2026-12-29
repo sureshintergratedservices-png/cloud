@@ -47,6 +47,14 @@ async function loadMyLeads(){const d=await api('leads');sellerLeadRows=d.leads||
 $('#lead-search').oninput=renderSellerLeads;
 $('#lead-status-filter').onchange=renderSellerLeads;
 $('#export-leads').onclick=()=>{const cols=['Serial Number','Name','Contact Number','State','City','Remark','Budget','Machine Type','Status','Follow-up','Seller Notes'];const rows=sellerLeadRows.map(l=>[l.serial_no,l.customer_name,l.mobile,l.state,l.city,l.requirement,l.budget,l.machine_type,l.seller_status,l.follow_up_at,l.seller_notes]);const csv=[cols,...rows].map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='SIS_My_Leads.csv';a.click();URL.revokeObjectURL(a.href);};
-async function loadMyPayments(){const d=await api('subscription-payments');$('#my-payments').innerHTML='<table><thead><tr><th>Date</th><th>Mode</th><th>UTR</th><th>Amount</th><th>Status</th><th>Note</th></tr></thead><tbody>'+d.payments.map(p=>'<tr><td>'+esc(p.requested_at)+'</td><td>'+esc(p.payment_mode)+'</td><td>'+esc(p.utr||'—')+'</td><td>'+money(p.amount_paise)+'</td><td><span class="pill '+esc(p.status)+'">'+esc(p.status)+'</span></td><td>'+esc(p.admin_note||'—')+'</td></tr>').join('')+'</tbody></table>';}
+async function loadMyPayments(){
+ const [leadData,subscriptionData]=await Promise.all([api('payments'),api('subscription-payments')]);
+ const rows=[
+  ...(leadData.payments||[]).map(p=>({date:p.created_at,type:'Lead payment',detail:'Lead unlock',mode:'—',utr:p.utr,amount:p.amount_paise,status:p.status,note:p.admin_note})),
+  ...(subscriptionData.payments||[]).map(p=>({date:p.requested_at,type:'Subscription',detail:p.billing_cycle||'Plan renewal',mode:p.payment_mode,utr:p.utr,amount:p.amount_paise,status:p.status,note:p.admin_note}))
+ ].sort((a,b)=>new Date(b.date||0)-new Date(a.date||0));
+ if(!rows.length){$('#my-payments').innerHTML='<p class="muted">No payment records found yet.</p>';return;}
+ $('#my-payments').innerHTML='<table><thead><tr><th>Date</th><th>Type</th><th>Mode</th><th>UTR / Reference</th><th>Amount</th><th>Status</th><th>Admin Note</th></tr></thead><tbody>'+rows.map(p=>'<tr><td>'+esc(p.date?new Date(p.date).toLocaleString():'—')+'</td><td>'+esc(p.type)+' · '+esc(p.detail)+'</td><td>'+esc(p.mode||'—')+'</td><td>'+esc(p.utr||'—')+'</td><td>'+money(p.amount)+'</td><td><span class="pill '+esc(p.status)+'">'+esc(p.status)+'</span></td><td>'+esc(p.note||'—')+'</td></tr>').join('')+'</tbody></table>';
+}
 
 boot();
