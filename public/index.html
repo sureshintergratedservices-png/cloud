@@ -10,15 +10,15 @@
   <main>
     <section id="login-view" class="panel narrow">
       <p class="eyebrow">SURESH INTEGRATED SERVICES</p><h1>Welcome to SIS B2B</h1><p class="muted">Secure lead marketplace</p>
-      <form id="login-form"><label>Login ID<input name="loginId" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button>Secure Login</button><p id="login-error" class="error"></p></form>
-      <p class="small muted">Forgot your password? <a href="mailto:sureshintergratedservices@gmail.com?subject=SIS%20B2B%20Password%20Reset%20Request">Email SIS support for a manual reset</a>.</p>
+      <form id="login-form"><label>Registered Gmail<input name="email" type="email" autocomplete="email" required></label><button type="submit">Get OTP</button><p id="login-error" class="error"></p><label>6-Digit OTP<input name="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"></label><button type="button" id="verify-otp">Verify & Login</button><button type="button" class="secondary" id="resend-otp">Resend OTP</button></form>
+      <p class="small muted">Only registered and active SIS accounts can log in using Gmail OTP.</p>
     </section>
     <section id="app-view" hidden>
       <div class="welcome"><div><p class="eyebrow">DASHBOARD</p><h1 id="hello">Welcome</h1><p class="muted" id="role-label"></p></div><button class="secondary" id="refresh">Refresh</button></div>
       <div id="stats" class="stats"></div>
       <div id="admin-area" hidden>
         <div class="columns">
-          <section class="panel"><h2>Create Seller</h2><form id="seller-form" class="form-grid"><label>Seller / Company Name<input name="name" required></label><label>Mobile<input name="mobile"></label><label>Login ID<input name="loginId" required></label><label>Temporary Password<input name="password" type="password" minlength="12" required></label><button>Create Seller</button></form><p class="muted small">Give the temporary password to the seller privately. They should change it after first login.</p></section>
+          <section class="panel"><h2>Create Seller</h2><form id="seller-form" class="form-grid"><label>Seller / Company Name<input name="name" required></label><label>Mobile<input name="mobile"></label><label>Login ID<input name="loginId" required></label><label>Seller Gmail<input name="email" type="email" required></label><button>Create Seller</button></form><p class="muted small">Give the temporary password to the seller privately. They should change it after first login.</p></section>
           <section class="panel"><h2>Add New Lead</h2><form id="lead-form" class="form-grid"><label>Customer Name<input name="customerName" required></label><label>Mobile<input name="mobile" required></label><label>City<input name="city" required></label><label>Category<input name="category" placeholder="Paper Plate Machine" required></label><label>Requirement<textarea name="requirement" required></textarea></label><label>Lead Price (₹)<input name="price" type="number" min="1" step="1" required></label><label>Notes (optional)<textarea name="notes"></textarea></label><label class="check"><input type="checkbox" name="consent" required> Customer has agreed to share their contact details with selected sellers.</label><label>Assign to sellers<select name="sellerIds" id="seller-select" multiple required></select></label><button>Add Lead & Assign</button></form></section>
         </div>
         <section class="panel"><h2>Seller Accounts</h2><div id="seller-list" class="table-wrap"></div></section>
