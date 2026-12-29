@@ -2,6 +2,13 @@
 
 A starter MVP for SIS: Admin-created seller accounts, seller-wise lead assignment, locked lead details, QR/UPI payment requests with manual admin verification, and account status controls.
 
+## Current deployment setup
+- Cloudflare Pages project: `sis-b2b` (`sis-b2b.pages.dev`)
+- GitHub source: `sureshintergratedservices-png/cloud`, branch `main`
+- D1 database: `sis-b2b-db`, bound to the Pages Function as `DB` in production and preview
+- Database schema: `schema.sql` has been applied; tables `users`, `leads`, `assignments`, `payments`, and `sessions` are present
+- First administrator account still needs to be provisioned securely before login can succeed
+
 ## Stack
 - Cloudflare Pages (free `*.pages.dev` subdomain)
 - Pages Functions for server-side API
@@ -10,7 +17,7 @@ A starter MVP for SIS: Admin-created seller accounts, seller-wise lead assignmen
 
 ## Important before production
 1. This is a starter MVP, not a security-audited production system.
-2. Configure a strong `SESSION_SECRET` using Cloudflare Pages environment secrets.
+2. Configure a strong `SESSION_SECRET` using Cloudflare Pages environment secrets if/when the application code is updated to use it.
 3. Set your real UPI ID and QR image in `public/config.js` and `public/upi-qr.png`.
 4. Use HTTPS (Cloudflare Pages provides it).
 5. Add an OTP provider before enabling OTP login; OTP is not implemented in this starter.
@@ -18,14 +25,11 @@ A starter MVP for SIS: Admin-created seller accounts, seller-wise lead assignmen
 7. Back up D1 regularly and test admin recovery before launch.
 
 ## Deploy to Cloudflare Pages
-1. Create a GitHub repository and upload this folder's contents.
-2. In Cloudflare Dashboard, open **Workers & Pages → Create → Pages → Connect to Git**.
-3. Select the repository. Build command: leave blank. Build output directory: `public`.
-4. Create a D1 database named `sis-b2b-db`.
-5. In the Pages project **Settings → Functions → D1 database bindings**, add binding name `DB` and select `sis-b2b-db`.
-6. Add a secret named `SESSION_SECRET` (use a long random value, at least 32 bytes).
-7. Run `schema.sql` against the D1 database using the D1 Console or `wrangler d1 execute sis-b2b-db --remote --file=schema.sql`.
-8. Deploy. Your free address will look like `your-project.pages.dev`.
+1. Cloudflare Pages project `sis-b2b` is connected to this repository's `main` branch.
+2. Build command: leave blank. Build output directory: `public`.
+3. D1 database binding name: `DB`, database: `sis-b2b-db`.
+4. Apply `schema.sql` to D1 before first login.
+5. Deploy from the connected GitHub branch. The production URL is `https://sis-b2b.pages.dev`.
 
 ## Create the first admin
 After deployment, use the D1 console to insert an admin user. Password hashes are PBKDF2-SHA256 with 210,000 iterations. Generate a hash with this command in a trusted local Node.js environment:
