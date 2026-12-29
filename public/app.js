@@ -16,7 +16,7 @@ async function requestOtp(){const email=$('#login-form [name="email"]').value.tr
 $('#login-form').onsubmit=e=>e.preventDefault();
 $('#request-otp').onclick=requestOtp;
 $('#resend-otp').onclick=requestOtp;
-$('#verify-otp').onclick=async()=>{const email=$('#login-form [name="email"]').value.trim(),otp=$('#login-form [name="otp"]').value.trim();$('#login-error').textContent='';try{me=await api('verify-otp',{method:'POST',body:JSON.stringify({email,otp})});showApp();await loadDashboard();}catch(err){$('#login-error').textContent=err.message;} };
+$('#verify-otp').onclick=async()=>{const btn=$('#verify-otp'),status=$('#login-error'),email=$('#login-form [name="email"]').value.trim(),otp=$('#login-form [name="otp"]').value.trim();status.textContent='Verifying OTP...';btn.disabled=true;try{if(!/^\\d{6}$/.test(otp))throw new Error('6-digit OTP enter karo');me=await api('verify-otp',{method:'POST',body:JSON.stringify({email,otp})});status.textContent='Login successful. Opening dashboard...';showApp();await loadDashboard();}catch(err){status.textContent='Login failed: '+(err.message||'Please try again');}finally{btn.disabled=false;} };
 $('#refresh').onclick=loadDashboard;
 let paymentQrDataUrl='';
 async function loadPaymentSettings(){
