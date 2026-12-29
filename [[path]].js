@@ -1,0 +1,76 @@
+const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
+const b64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const unb64u=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+const enc=new TextEncoder();
+async function hashPassword(password,salt){const key=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveBits']);const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt,iterations:210000},key,256);return `pbkdf2$210000$${b64u(salt)}$${b64u(bits)}`;}
+async function verifyPassword(password,stored){try{const [alg,it,salt,expected]=stored.split('$');if(alg!=='pbkdf2'||Number(it)!==210000)return false;const actual=await hashPassword(password,unb64u(salt));return actual.split('$')[3]===expected;}catch{return false;}}
+async function tokenHash(token){const d=await crypto.subtle.digest('SHA-256',enc.encode(token));return b64u(d);}
+async function getUser(request,env){const cookie=request.headers.get('Cookie')||'';const token=cookie.match(/(?:^|;\s*)sis_session=([^;]+)/)?.[1];if(!token)return null;const th=await tokenHash(decodeURIComponent(token));const row=await env.DB.prepare('SELECT u.id,u.login_id,u.name,u.role,u.status,u.must_change_password,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?').bind(th).first();if(!row||row.expires_at<Date.now()||row.status!=='active')return null;return row;}
+async function body(req){try{return await req.json();}catch{return {};}}
+function cookie(value,maxAge){return `sis_session=${encodeURIComponent(value)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${maxAge}`;}
+const id=()=>crypto.randomUUID();
+const strongPassword=p=>typeof p==='string'&&p.length>=12&&/[A-Z]/.test(p)&&/[a-z]/.test(p)&&/[0-9]/.test(p)&&/[^A-Za-z0-9]/.test(p);
+export async function onRequest({request,env}){
+ if(!env.DB)return json({error:'Database is not configured. Bind your D1 database as DB.'},503);
+ const url=new URL(request.url),path=url.pathname.replace('/api/',''),method=request.method;
+ try{
+  if(path==='login'&&method==='POST'){
+   const b=await body(request);if(!b.loginId||!b.password)return json({error:'Login ID and password required'},400);
+   const u=await env.DB.prepare('SELECT * FROM users WHERE login_id=?').bind(String(b.loginId).trim()).first();
+   if(!u||u.status!=='active'||!(await verifyPassword(String(b.password),u.password_hash)))return json({error:'Invalid login details or account is not active'},401);
+   const token=b64u(crypto.getRandomValues(new Uint8Array(32))),th=await tokenHash(token),expires=Date.now()+7*24*60*60*1000;
+   await env.DB.prepare('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)').bind(th,u.id,expires).run();
+   return new Response(JSON.stringify({id:u.id,loginId:u.login_id,name:u.name,role:u.role,mustChangePassword:!!u.must_change_password}),{headers:{'Content-Type':'application/json','Cache-Control':'no-store','Set-Cookie':cookie(token,7*24*60*60)}});
+  }
+  if(path==='logout'&&method==='POST'){
+   const c=request.headers.get('Cookie')||'',t=c.match(/(?:^|;\s*)sis_session=([^;]+)/)?.[1];if(t)await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(await tokenHash(decodeURIComponent(t))).run();
+   return new Response(JSON.stringify({ok:true}),{headers:{'Content-Type':'application/json','Set-Cookie':cookie('',0)}});
+  }
+  const user=await getUser(request,env);if(!user)return json({error:'Please log in'},401);
+  if(path==='me'&&method==='GET')return json({id:user.id,loginId:user.login_id,name:user.name,role:user.role,mustChangePassword:!!user.must_change_password});
+  if(user.must_change_password && !['change-password','logout','me'].includes(path))return json({error:'You must change your temporary password before continuing'},403);
+  const admin=['admin','staff'].includes(user.role);
+  if(path==='dashboard'&&method==='GET'){
+   if(admin){const [a,u,p,v]=await Promise.all([env.DB.prepare('SELECT COUNT(*) n FROM assignments').first(),env.DB.prepare("SELECT COUNT(DISTINCT assignment_id) n FROM payments WHERE status='approved'").first(),env.DB.prepare("SELECT COUNT(*) n FROM payments WHERE status='pending'").first(),env.DB.prepare("SELECT COUNT(*) n FROM payments WHERE status='approved'").first()]);return json({assigned:a.n,unlocked:u.n,pending:p.n,approved:v.n});}
+   const [a,u,p,v]=await Promise.all([env.DB.prepare('SELECT COUNT(*) n FROM assignments WHERE seller_id=?').bind(user.id).first(),env.DB.prepare("SELECT COUNT(DISTINCT assignment_id) n FROM payments WHERE seller_id=? AND status='approved'").bind(user.id).first(),env.DB.prepare("SELECT COUNT(*) n FROM payments WHERE seller_id=? AND status='pending'").bind(user.id).first(),env.DB.prepare("SELECT COUNT(*) n FROM payments WHERE seller_id=? AND status='approved'").bind(user.id).first()]);return json({assigned:a.n,unlocked:u.n,pending:p.n,approved:v.n});
+  }
+  if(path==='sellers'&&method==='GET'){
+   if(!admin)return json({error:'Forbidden'},403);const r=await env.DB.prepare("SELECT id,name,login_id,mobile,status,created_at FROM users WHERE role='seller' ORDER BY created_at DESC").all();return json({sellers:r.results});
+  }
+  if(path==='sellers'&&method==='POST'){
+   if(!admin)return json({error:'Forbidden'},403);const b=await body(request);if(!b.name||!b.loginId||!b.password||!strongPassword(String(b.password)))return json({error:'Name, Login ID and a strong password (12+ chars with upper/lowercase, number and symbol) is required'},400);
+   const uid=id(),salt=crypto.getRandomValues(new Uint8Array(16)),ph=await hashPassword(String(b.password),salt);
+   try{await env.DB.prepare("INSERT INTO users(id,login_id,name,mobile,password_hash,role,status,must_change_password) VALUES(?,?,?,?,?,'seller','active',1)").bind(uid,String(b.loginId).trim(),String(b.name).trim(),String(b.mobile||''),ph).run();}catch{return json({error:'Login ID already exists or seller could not be created'},409);}return json({ok:true,id:uid});
+  }
+  if(path==='seller-status'&&method==='POST'){
+   if(user.role!=='admin')return json({error:'Only Super Admin can change seller status'},403);const b=await body(request);if(!['active','suspended','blocked'].includes(b.status))return json({error:'Invalid status'},400);await env.DB.prepare("UPDATE users SET status=? WHERE id=? AND role='seller'").bind(b.status,b.sellerId).run();if(b.status!=='active')await env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(b.sellerId).run();return json({ok:true});
+  }
+  if(path==='leads'&&method==='POST'){
+   if(!admin)return json({error:'Forbidden'},403);const b=await body(request);if(!b.customerName||!b.mobile||!b.city||!b.category||!b.requirement||!Array.isArray(b.sellerIds)||!b.sellerIds.length||!b.consent||!Number.isFinite(b.price)||b.price<=0)return json({error:'Complete all fields, select sellers, and confirm customer consent'},400);
+   const lid=id();await env.DB.prepare("INSERT INTO leads(id,customer_name,mobile,city,category,requirement,notes,consent_to_share,price_paise) VALUES(?,?,?,?,?,?,?,?,?)").bind(lid,b.customerName,b.mobile,b.city,b.category,b.requirement,b.notes||'',1,Math.round(b.price*100)).run();
+   for(const sid of [...new Set(b.sellerIds)]){const seller=await env.DB.prepare("SELECT id FROM users WHERE id=? AND role='seller' AND status='active'").bind(sid).first();if(seller)await env.DB.prepare('INSERT OR IGNORE INTO assignments(id,lead_id,seller_id) VALUES(?,?,?)').bind(id(),lid,sid).run();}return json({ok:true,leadId:lid});
+  }
+  if(path==='leads'&&method==='GET'){
+   if(admin){const r=await env.DB.prepare('SELECT l.id,l.category,l.city,l.requirement,l.price_paise,l.created_at,COUNT(a.id) assigned_count FROM leads l LEFT JOIN assignments a ON a.lead_id=l.id GROUP BY l.id ORDER BY l.created_at DESC LIMIT 300').all();return json({leads:r.results});}
+   const r=await env.DB.prepare("SELECT a.id assignment_id,l.category,l.city,l.requirement,l.price_paise,l.created_at,CASE WHEN EXISTS(SELECT 1 FROM payments p WHERE p.assignment_id=a.id AND p.status='approved') THEN 1 ELSE 0 END unlocked,CASE WHEN EXISTS(SELECT 1 FROM payments p WHERE p.assignment_id=a.id AND p.status='pending') THEN 1 ELSE 0 END payment_pending,CASE WHEN EXISTS(SELECT 1 FROM payments p WHERE p.assignment_id=a.id AND p.status='approved') THEN l.customer_name ELSE NULL END customer_name,CASE WHEN EXISTS(SELECT 1 FROM payments p WHERE p.assignment_id=a.id AND p.status='approved') THEN l.mobile ELSE NULL END mobile FROM assignments a JOIN leads l ON l.id=a.lead_id WHERE a.seller_id=? AND l.status='active' ORDER BY a.assigned_at DESC").bind(user.id).all();return json({leads:r.results});
+  }
+  if(path==='payments'&&method==='POST'){
+   if(user.role!=='seller')return json({error:'Only sellers can submit payment references'},403);const b=await body(request);if(!b.assignmentId||!b.utr||String(b.utr).length<6)return json({error:'Assignment and valid UTR are required'},400);
+   const a=await env.DB.prepare('SELECT a.id,l.price_paise FROM assignments a JOIN leads l ON l.id=a.lead_id WHERE a.id=? AND a.seller_id=?').bind(b.assignmentId,user.id).first();if(!a)return json({error:'Lead not assigned to your account'},404);
+   const old=await env.DB.prepare("SELECT id FROM payments WHERE assignment_id=? AND status='approved'").bind(a.id).first();if(old)return json({error:'This lead is already unlocked'},409);
+   const pending=await env.DB.prepare("SELECT id FROM payments WHERE assignment_id=? AND status='pending'").bind(a.id).first();if(pending)return json({error:'A payment reference is already pending verification'},409);
+   await env.DB.prepare("INSERT INTO payments(id,assignment_id,seller_id,amount_paise,utr,status) VALUES(?,?,?,?,?,'pending')").bind(id(),a.id,user.id,a.price_paise,String(b.utr).trim()).run();return json({ok:true});
+  }
+  if(path==='payments'&&method==='GET'){
+   if(admin){const r=await env.DB.prepare('SELECT p.id,p.amount_paise,p.utr,p.status,p.admin_note,p.created_at,u.name seller_name,l.category,l.city FROM payments p JOIN users u ON u.id=p.seller_id JOIN assignments a ON a.id=p.assignment_id JOIN leads l ON l.id=a.lead_id ORDER BY p.created_at DESC LIMIT 500').all();return json({payments:r.results});}
+   const r=await env.DB.prepare('SELECT id,amount_paise,utr,status,admin_note,created_at FROM payments WHERE seller_id=? ORDER BY created_at DESC LIMIT 300').bind(user.id).all();return json({payments:r.results});
+  }
+  if(path==='payment-review'&&method==='POST'){
+   if(user.role!=='admin')return json({error:'Only Super Admin can verify payments'},403);const b=await body(request);if(!['approve','reject'].includes(b.decision))return json({error:'Invalid decision'},400);const p=await env.DB.prepare("SELECT id FROM payments WHERE id=? AND status='pending'").bind(b.paymentId).first();if(!p)return json({error:'Pending payment not found'},404);await env.DB.prepare('UPDATE payments SET status=?,admin_note=?,reviewed_at=CURRENT_TIMESTAMP,reviewed_by=? WHERE id=?').bind(b.decision==='approve'?'approved':'rejected',String(b.note||''),user.id,b.paymentId).run();return json({ok:true});
+  }
+  if(path==='change-password'&&method==='POST'){
+   const b=await body(request);if(!b.currentPassword||!b.newPassword||!strongPassword(String(b.newPassword)))return json({error:'Current password and new password (12+ characters) are required'},400);const u=await env.DB.prepare('SELECT password_hash FROM users WHERE id=?').bind(user.id).first();if(!(await verifyPassword(String(b.currentPassword),u.password_hash)))return json({error:'Current password is incorrect'},401);const ph=await hashPassword(String(b.newPassword),crypto.getRandomValues(new Uint8Array(16)));await env.DB.prepare('UPDATE users SET password_hash=?,must_change_password=0 WHERE id=?').bind(ph,user.id).run();return json({ok:true});
+  }
+  return json({error:'Not found'},404);
+ }catch(e){return json({error:'Server error. Check Pages Functions logs.'},500);}
+}
