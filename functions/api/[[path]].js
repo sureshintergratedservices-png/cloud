@@ -65,6 +65,21 @@ export async function onRequest({request,env}){
    if(admin){const [a,u,p,v]=await Promise.all([env.DB.prepare('SELECT COUNT(*) n FROM assignments').first(),env.DB.prepare("SELECT COUNT(DISTINCT assignment_id) n FROM payments WHERE status='approved'").first(),env.DB.prepare("SELECT COUNT(*) n FROM payments WHERE status='pending'").first(),env.DB.prepare("SELECT COUNT(*) n FROM payments WHERE status='approved'").first()]);return json({assigned:a.n,unlocked:u.n,pending:p.n,approved:v.n});}
    const [a,u,p,v]=await Promise.all([env.DB.prepare('SELECT COUNT(*) n FROM assignments WHERE seller_id=?').bind(user.id).first(),env.DB.prepare("SELECT COUNT(DISTINCT assignment_id) n FROM payments WHERE seller_id=? AND status='approved'").bind(user.id).first(),env.DB.prepare("SELECT COUNT(*) n FROM payments WHERE seller_id=? AND status='pending'").bind(user.id).first(),env.DB.prepare("SELECT COUNT(*) n FROM payments WHERE seller_id=? AND status='approved'").bind(user.id).first()]);return json({assigned:a.n,unlocked:u.n,pending:p.n,approved:v.n});
   }
+  if(path==='payment-settings'&&method==='GET'){
+   const rows=await env.DB.prepare("SELECT key,value FROM app_settings WHERE key IN ('upiId','payeeName','instructions','qrDataUrl')").all();
+   const settings=Object.fromEntries(rows.results.map(r=>[r.key,r.value]));
+   return json({upiId:settings.upiId||'demo@sis.invalid',payeeName:settings.payeeName||'SIS PAYMENT DEMO — NOT A REAL PAYEE',instructions:settings.instructions||'DEMO ONLY — DO NOT TRANSFER MONEY.',qrDataUrl:settings.qrDataUrl||'',demoMode:!settings.upiId||settings.upiId==='demo@sis.invalid'});
+  }
+  if(path==='payment-settings'&&method==='POST'){
+   if(user.role!=='admin')return json({error:'Only Super Admin can change payment settings'},403);
+   const b=await body(request),upiId=String(b.upiId||'').trim(),payeeName=String(b.payeeName||'').trim(),instructions=String(b.instructions||'').trim(),qrDataUrl=String(b.qrDataUrl||'');
+   if(upiId.length>120||payeeName.length>120||instructions.length>500)return json({error:'Payment details are too long'},400);
+   if(qrDataUrl && (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(qrDataUrl)||qrDataUrl.length>450000))return json({error:'Upload a PNG, JPG or WEBP QR image under 300 KB'},400);
+   for(const [key,value] of Object.entries({upiId,payeeName,instructions,qrDataUrl})){
+    await env.DB.prepare("INSERT INTO app_settings(key,value,updated_at) VALUES(?,?,CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP").bind(key,value).run();
+   }
+   return json({ok:true,message:'Payment settings saved'});
+  }
   if(path==='sellers'&&method==='GET'){
    if(!admin)return json({error:'Forbidden'},403);const r=await env.DB.prepare("SELECT id,name,login_id,mobile,status,created_at FROM users WHERE role='seller' ORDER BY created_at DESC").all();return json({sellers:r.results});
   }
