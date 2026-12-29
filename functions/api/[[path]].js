@@ -103,5 +103,5 @@ export async function onRequest({request,env}){
    const b=await body(request);if(!b.currentPassword||!b.newPassword||!strongPassword(String(b.newPassword)))return json({error:'Current password and new password (12+ characters) are required'},400);const u=await env.DB.prepare('SELECT password_hash FROM users WHERE id=?').bind(user.id).first();if(!(await verifyPassword(String(b.currentPassword),u.password_hash)))return json({error:'Current password is incorrect'},401);const ph=await hashPassword(String(b.newPassword),crypto.getRandomValues(new Uint8Array(16)));await env.DB.prepare('UPDATE users SET password_hash=?,must_change_password=0 WHERE id=?').bind(ph,user.id).run();return json({ok:true});
   }
   return json({error:'Not found'},404);
- }catch(e){return json({error:'Server error. Check Pages Functions logs.'},500);}
+ }catch(e){console.error('SIS API failure',method,path,e?.stack||e);return json({error:'Server error. Check Pages Functions logs.',detail:String(e?.message||e)},500);}
 }
