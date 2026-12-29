@@ -99,3 +99,5 @@ $('#password-form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e
 boot();
 
 // Redeploy Pages to apply updated SIS OTP mailer endpoint.
+
+// Production OTP mailer URL updated via Cloudflare environment configuration.
