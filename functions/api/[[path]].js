@@ -69,9 +69,9 @@ export async function onRequest({request,env}){
    const [a,u,p,v]=await Promise.all([env.DB.prepare('SELECT COUNT(*) n FROM assignments WHERE seller_id=?').bind(user.id).first(),env.DB.prepare("SELECT COUNT(DISTINCT assignment_id) n FROM payments WHERE seller_id=? AND status='approved'").bind(user.id).first(),env.DB.prepare("SELECT COUNT(*) n FROM payments WHERE seller_id=? AND status='pending'").bind(user.id).first(),env.DB.prepare("SELECT COUNT(*) n FROM payments WHERE seller_id=? AND status='approved'").bind(user.id).first()]);return json({assigned:a.n,unlocked:u.n,pending:p.n,approved:v.n});
   }
   if(path==='seller-plans'&&method==='GET'){
-   if(!admin)return json({error:'Forbidden'},403);
-   const r=await env.DB.prepare("SELECT u.id seller_id,u.name,u.login_id,COALESCE(p.billing_cycle,'monthly') billing_cycle,COALESCE(p.price_paise,0) price_paise,COALESCE(p.lead_limit,0) lead_limit,COALESCE(p.custom_days,0) custom_days FROM users u LEFT JOIN seller_plans p ON p.seller_id=u.id WHERE u.role='seller' ORDER BY u.name").all();
-   return json({plans:r.results});
+   if(admin){const r=await env.DB.prepare("SELECT u.id seller_id,u.name,u.login_id,COALESCE(p.billing_cycle,'monthly') billing_cycle,COALESCE(p.price_paise,0) price_paise,COALESCE(p.lead_limit,0) lead_limit,COALESCE(p.custom_days,0) custom_days FROM users u LEFT JOIN seller_plans p ON p.seller_id=u.id WHERE u.role='seller' ORDER BY u.name").all();return json({plans:r.results});}
+   if(user.role==='seller'){const p=await env.DB.prepare("SELECT billing_cycle,price_paise,lead_limit,custom_days FROM seller_plans WHERE seller_id=?").bind(user.id).first();return json({plan:p||null});}
+   return json({error:'Forbidden'},403);
   }
   if(path==='seller-plans'&&method==='POST'){
    if(user.role!=='admin')return json({error:'Only Super Admin can set seller plans'},403);
