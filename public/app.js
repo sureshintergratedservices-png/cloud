@@ -13,7 +13,8 @@ async function boot(){try{me=await api('me');showApp();if(!me.mustChangePassword
 function showLogin(){$('#login-view').hidden=false;$('#app-view').hidden=true;$('#session-area').innerHTML='';}
 function showApp(){$('#login-view').hidden=true;$('#app-view').hidden=false;$('#hello').textContent='Hello, '+me.name;$('#role-label').textContent=me.role.toUpperCase()+' · '+me.loginId;$('#session-area').innerHTML='<button class="secondary" id="logout">Logout</button>';$('#logout').onclick=async()=>{await api('logout',{method:'POST',body:'{}'});me=null;showLogin();};const force=false;$('#password-panel').hidden=true;$('#password-required').hidden=true;$('#stats').hidden=false;$('#refresh').hidden=false;$('#admin-area').hidden=!['admin','staff'].includes(me.role);$('#payment-settings-panel').hidden=me.role!=='admin';$('#seller-area').hidden=me.role!=='seller';}
 async function requestOtp(){const email=$('#login-form [name="email"]').value.trim();$('#login-error').textContent='';try{const d=await api('send-otp',{method:'POST',body:JSON.stringify({email})});$('#login-error').textContent=d.message||'OTP request processed.';}catch(err){$('#login-error').textContent=err.message;}}
-$('#login-form').onsubmit=async e=>{e.preventDefault();await requestOtp();};
+$('#login-form').onsubmit=e=>e.preventDefault();
+$('#request-otp').onclick=requestOtp;
 $('#resend-otp').onclick=requestOtp;
 $('#verify-otp').onclick=async()=>{const email=$('#login-form [name="email"]').value.trim(),otp=$('#login-form [name="otp"]').value.trim();$('#login-error').textContent='';try{me=await api('verify-otp',{method:'POST',body:JSON.stringify({email,otp})});showApp();await loadDashboard();}catch(err){$('#login-error').textContent=err.message;} };
 $('#refresh').onclick=loadDashboard;
