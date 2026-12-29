@@ -25,7 +25,21 @@ $('#login-form').onsubmit=async e=>{e.preventDefault();await requestOtp();};
 $('#resend-otp').onclick=requestOtp;
 $('#verify-otp').onclick=async()=>{const email=$('#login-form [name="email"]').value.trim(),otp=$('#login-form [name="otp"]').value.trim();$('#login-error').textContent='';try{me=await api('verify-otp',{method:'POST',body:JSON.stringify({email,otp})});if(me.role!=='seller'){await rejectNonSeller();return;}showApp();await loadDashboard();}catch(err){$('#login-error').textContent=err.message;}};
 $('#refresh').onclick=loadDashboard;
-async function loadDashboard(){if(!me||me.role!=='seller')return;try{const d=await api('dashboard');$('#stats').innerHTML=[['Total Leads Received',d.assigned],['Leads Available',d.unlocked],['Converted',d.converted],['Follow-ups',d.followUps],['Total Paid',money(d.paidTotal)],['Pending Payments',d.pending]].map(([k,v])=>'<div class="stat"><b>'+v+'</b><span>'+k+'</span></div>').join('');await loadPaymentSettings();await Promise.all([loadMyLeads(),loadMyPayments(),loadMySubscription()]);}catch(e){notify(e.message,true);}}
+async function loadDashboard(){if(!me||me.role!=='seller')return;try{const d=await api('dashboard');$('#stats').innerHTML=[['Total Leads Received',d.assigned],['Leads Available',d.unlocked],['Converted',d.converted],['Follow-ups',d.followUps],['Total Paid',money(d.paidTotal)],['Pending Payments',d.pending]].map(([k,v])=>'<div class="stat"><b>'+v+'</b><span>'+k+'</span></div>').join('');await loadPaymentSettings();await Promise.all([loadMyLeads(),loadMyPayments(),loadMySubscription()]);await renderAccountSummary();}catch(e){notify(e.message,true);}}
+
+async function renderAccountSummary(){
+ const [subs,payments]=await Promise.all([api('subscriptions'),api('subscription-payments')]);
+ const allSubs=subs.subscriptions||[], allPays=payments.payments||[];
+ const approved=allPays.filter(p=>p.status==='approved').reduce((n,p)=>n+Number(p.amount_paise||0),0);
+ const pending=allPays.filter(p=>p.status==='pending').reduce((n,p)=>n+Number(p.amount_paise||0),0);
+ const rejected=allPays.filter(p=>p.status==='rejected').reduce((n,p)=>n+Number(p.amount_paise||0),0);
+ const active=allSubs.find(s=>s.status==='active'&&new Date(s.start_at)<=new Date()&&new Date(s.end_at)>new Date());
+ const used=sellerLeadRows.filter(l=>active&&new Date(l.assigned_at)>=new Date(active.start_at)&&new Date(l.assigned_at)<new Date(active.end_at)).length;
+ const limit=Number(active?.lead_limit||0),price=Number(active?.amount_paise||0),unit=limit>0?price/limit:0,spent=limit>0?Math.min(price,used*unit):0;
+ const remainMoney=limit>0?Math.max(0,price-spent):null,remainLeads=limit>0?Math.max(0,limit-used):null;
+ const last=allSubs.reduce((v,s)=>!v||new Date(s.end_at)>new Date(v)?s.end_at:v,null);
+ $('#account-summary').innerHTML='<div class="stats"><div class="stat"><b>'+money(approved)+'</b><span>Total Approved Paid</span></div><div class="stat"><b>'+money(pending)+'</b><span>Payment Pending</span></div><div class="stat"><b>'+money(rejected)+'</b><span>Rejected Payments</span></div><div class="stat"><b>'+sellerLeadRows.length+'</b><span>Total Leads Received</span></div><div class="stat"><b>'+(active?used:'—')+'</b><span>Current Plan Leads Used</span></div><div class="stat"><b>'+(remainLeads===null?'Unlimited':remainLeads)+'</b><span>Current Plan Leads Remaining</span></div></div><p><b>Current Plan Money Used (estimated):</b> '+(active?money(spent):'—')+' · <b>Current Plan Money Remaining (estimated):</b> '+(remainMoney===null?'Not calculated for unlimited plan':money(remainMoney))+'</p><p><b>Last Subscription End Date:</b> '+(last?new Date(last).toLocaleString():'No subscription record')+'</p><p class="muted small">Money used/remaining is an estimate calculated as plan amount ÷ lead quota × leads received. It is not a wallet debit. Unlimited plans do not have a calculated money balance.</p>';
+}
 async function loadMySubscription(){
  const [s,planData]=await Promise.all([api('subscriptions'),api('seller-plans')]);const plan=planData.plan;
  const current=s.subscriptions.find(x=>x.status==='active'&&new Date(x.start_at)<=new Date()&&new Date(x.end_at)>new Date());
