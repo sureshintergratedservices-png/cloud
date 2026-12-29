@@ -1,2 +1,4 @@
 /admin / 302
 /admin/* / 302
+/seller /seller.html 200
+/seller/* /seller.html 200
