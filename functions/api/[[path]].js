@@ -184,7 +184,15 @@ export async function onRequest({request,env}){
    if(admin){const r=await env.DB.prepare('SELECT l.id,l.category,l.city,l.requirement,l.price_paise,l.created_at,COUNT(a.id) assigned_count FROM leads l LEFT JOIN assignments a ON a.lead_id=l.id GROUP BY l.id ORDER BY l.created_at DESC LIMIT 300').all();return json({leads:r.results});}
    const active=await env.DB.prepare("SELECT * FROM seller_subscriptions WHERE seller_id=? AND status='active' AND start_at<=? AND end_at>? ORDER BY end_at DESC LIMIT 1").bind(user.id,new Date().toISOString(),new Date().toISOString()).first();
    if(!active)return json({leads:[],subscription:null});
-   const r=await env.DB.prepare("SELECT a.id assignment_id,l.serial_no,l.category,l.city,l.state,l.requirement,l.price_paise,l.created_at,a.assigned_at,l.customer_name,l.mobile,l.budget,l.machine_type,l.lead_date,l.notes,1 unlocked FROM assignments a JOIN leads l ON l.id=a.lead_id WHERE a.seller_id=? AND l.status='active' AND datetime(a.assigned_at)>=datetime(?) AND datetime(a.assigned_at)<datetime(?) ORDER BY a.assigned_at DESC LIMIT ?").bind(user.id,active.start_at,active.end_at,Math.max(1,active.lead_limit||500)).all();return json({leads:r.results,subscription:active});
+   const r=await env.DB.prepare("SELECT a.id assignment_id,l.serial_no,l.category,l.city,l.state,l.requirement,l.price_paise,l.created_at,a.assigned_at,l.customer_name,l.mobile,l.budget,l.machine_type,l.lead_date,l.notes,a.seller_status,a.seller_notes,a.follow_up_at,1 unlocked FROM assignments a JOIN leads l ON l.id=a.lead_id WHERE a.seller_id=? AND l.status='active' AND datetime(a.assigned_at)>=datetime(?) AND datetime(a.assigned_at)<datetime(?) ORDER BY a.assigned_at DESC LIMIT ?").bind(user.id,active.start_at,active.end_at,Math.max(1,active.lead_limit||500)).all();return json({leads:r.results,subscription:active});
+  }
+  if(path==='lead-update'&&method==='POST'){
+   if(user.role!=='seller')return json({error:'Only sellers can update their lead follow-up'},403);
+   const b=await body(request),status=String(b.status||'new'),note=String(b.note||''),follow=String(b.followUpAt||'').trim();
+   if(!['new','contacted','interested','follow-up','converted','not-interested'].includes(status)||note.length>2000)return json({error:'Invalid lead status or note'},400);
+   const a=await env.DB.prepare("SELECT id FROM assignments WHERE id=? AND seller_id=?").bind(b.assignmentId,user.id).first();if(!a)return json({error:'Lead not assigned to your account'},404);
+   await env.DB.prepare("UPDATE assignments SET seller_status=?,seller_notes=?,follow_up_at=? WHERE id=? AND seller_id=?").bind(status,note,follow||null,a.id,user.id).run();
+   return json({ok:true});
   }
   if(path==='payments'&&method==='POST'){
    if(user.role!=='seller')return json({error:'Only sellers can submit payment references'},403);const b=await body(request);if(!b.assignmentId||!b.utr||String(b.utr).length<6)return json({error:'Assignment and valid UTR are required'},400);
