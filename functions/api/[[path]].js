@@ -68,9 +68,9 @@ export async function onRequest({request,env}){
    if(!admin)return json({error:'Forbidden'},403);const r=await env.DB.prepare("SELECT id,name,login_id,mobile,status,created_at FROM users WHERE role='seller' ORDER BY created_at DESC").all();return json({sellers:r.results});
   }
   if(path==='sellers'&&method==='POST'){
-   if(!admin)return json({error:'Forbidden'},403);const b=await body(request);if(!b.name||!b.loginId||!b.password||!strongPassword(String(b.password)))return json({error:'Name, Login ID and a strong password (12+ chars with upper/lowercase, number and symbol) is required'},400);
-   const uid=id(),salt=crypto.getRandomValues(new Uint8Array(16)),ph=await hashPassword(String(b.password),salt);
-   try{await env.DB.prepare("INSERT INTO users(id,login_id,name,mobile,password_hash,role,status,must_change_password) VALUES(?,?,?,?,?,'seller','active',1)").bind(uid,String(b.loginId).trim(),String(b.name).trim(),String(b.mobile||''),ph).run();}catch{return json({error:'Login ID already exists or seller could not be created'},409);}return json({ok:true,id:uid});
+   if(!admin)return json({error:'Forbidden'},403);const b=await body(request);const email=String(b.email||'').trim().toLowerCase();if(!b.name||!b.loginId||!/^\\S+@\\S+\\.\\S+$/.test(email))return json({error:'Name, Login ID and valid seller email are required'},400);
+   const uid=id(),salt=crypto.getRandomValues(new Uint8Array(16)),randomPassword=b64u(crypto.getRandomValues(new Uint8Array(32)))+'Aa1!',ph=await hashPassword(randomPassword,salt);
+   try{await env.DB.prepare("INSERT INTO users(id,login_id,name,mobile,email,password_hash,role,status,must_change_password) VALUES(?,?,?,?,?,?, 'seller','active',0)").bind(uid,String(b.loginId).trim(),String(b.name).trim(),String(b.mobile||''),email,ph).run();}catch{return json({error:'Login ID or email already exists, or seller could not be created'},409);}return json({ok:true,id:uid});
   }
   if(path==='seller-status'&&method==='POST'){
    if(user.role!=='admin')return json({error:'Only Super Admin can change seller status'},403);const b=await body(request);if(!['active','suspended','blocked'].includes(b.status))return json({error:'Invalid status'},400);await env.DB.prepare("UPDATE users SET status=? WHERE id=? AND role='seller'").bind(b.status,b.sellerId).run();if(b.status!=='active')await env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(b.sellerId).run();return json({ok:true});
