@@ -49,8 +49,8 @@
     status.textContent = verify ? 'Verifying OTP...' : 'Requesting OTP...';
     btn.disabled = true;
     try {
-      if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) throw new Error('Registered Gmail sahi enter karo.');
-      if (verify && !/^\\d{6}$/.test(otp)) throw new Error('6-digit OTP enter karo.');
+      if (!email || !/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(email)) throw new Error('Registered Gmail sahi enter karo.');
+      if (verify && !/^\d{6}$/.test(otp)) throw new Error('6-digit OTP enter karo.');
       const response = await fetch(verify ? '/api/verify-otp' : '/api/send-otp', {
         method: 'POST', credentials: 'same-origin',
         headers: {'Content-Type':'application/json','X-SIS-Portal':'admin'},
