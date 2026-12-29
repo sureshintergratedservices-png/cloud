@@ -4,7 +4,7 @@ let me = null;
 async function api(path, options={}) {
   const res = await fetch('/api/'+path,{credentials:'same-origin',headers:{'Content-Type':'application/json',...(options.headers||{})},...options});
   const data = await res.json().catch(()=>({error:'Unexpected server response'}));
-  if(!res.ok) throw new Error(data.error || 'Request failed');
+  if(!res.ok) throw new Error([data.error || 'Request failed', data.detail ? 'Details: '+data.detail : ''].filter(Boolean).join(' · '));
   return data;
 }
 function notify(msg, bad=false){$('#notice').textContent=msg;$('#notice').style.color=bad?'#b42318':'#087f75';}
