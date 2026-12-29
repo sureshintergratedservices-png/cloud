@@ -39,6 +39,7 @@ export async function onRequest({request,env}){
    if(!row||row.status!=='active'||row.expires_at<Date.now()||row.attempts>=5)return json({error:'OTP is invalid or expired'},401);
    const digest=await crypto.subtle.digest('SHA-256',enc.encode(email+':'+otp+':'+env.OTP_MAILER_SECRET));
    if(b64u(digest)!==row.otp_hash){await env.DB.prepare('UPDATE login_otps SET attempts=attempts+1 WHERE email=?').bind(email).run();return json({error:'OTP is invalid or expired'},401);}
+   await env.DB.prepare('UPDATE users SET must_change_password=0 WHERE id=?').bind(row.user_id).run();
    await env.DB.prepare('DELETE FROM login_otps WHERE email=?').bind(email).run();
    const token=b64u(crypto.getRandomValues(new Uint8Array(32))),th=await tokenHash(token),expires=Date.now()+7*24*60*60*1000;
    await env.DB.prepare('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)').bind(th,row.user_id,expires).run();
