@@ -41,8 +41,38 @@ $('#payment-settings-form [name="qrFile"]').onchange=async e=>{
 };
 $('#clear-payment-qr').onclick=()=>{paymentQrDataUrl='';$('#payment-qr-preview').src='';$('#payment-qr-preview').hidden=true;$('#payment-settings-form [name="qrFile"]').value='';};
 async function loadDashboard(){if(!me||me.mustChangePassword)return;try{const d=await api('dashboard');$('#stats').innerHTML=[['Assigned Leads',d.assigned],['Unlocked Leads',d.unlocked],['Pending Payments',d.pending],['Approved Payments',d.approved]].map(([k,v])=>`<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('');if(me.role==='admin'||me.role==='staff'){await Promise.all([loadSellers(),loadAdminPayments(),...(me.role==='admin'?[loadPaymentSettings(),loadSellerPlans(),loadSubscriptionPayments(),loadSubscriptionHistory()]:[])]);}else{await Promise.all([loadMyLeads(),loadMyPayments()]);}}catch(e){notify(e.message,true);}}
-async function loadSellers(){const d=await api('sellers');$('#seller-select').innerHTML=d.sellers.map(s=>`<option value="${esc(s.id)}">${esc(s.name)} (${esc(s.login_id)}) · ${esc(s.status)}</option>`).join('');$('#seller-list').innerHTML=`<table><thead><tr><th>Seller</th><th>Login ID</th><th>Mobile</th><th>Status</th><th>Control</th></tr></thead><tbody>${d.sellers.map(s=>`<tr><td>${esc(s.name)}</td><td>${esc(s.login_id)}</td><td>${esc(s.mobile||'—')}</td><td><span class="pill ${s.status}">${s.status}</span></td><td><div class="top-actions"><button class="secondary" data-status="active" data-id="${s.id}">Activate</button><button class="secondary" data-status="suspended" data-id="${s.id}">Suspend</button><button data-status="blocked" data-id="${s.id}">Block</button></div></td></tr>`).join('')}</tbody></table>`;$('#seller-list').querySelectorAll('button[data-status]').forEach(b=>b.onclick=async()=>{try{await api('seller-status',{method:'POST',body:JSON.stringify({sellerId:b.dataset.id,status:b.dataset.status})});notify('Seller status updated');await loadSellers();}catch(e){notify(e.message,true);}});}
+async function loadSellers(){const d=await api('sellers');$('#bulk-seller-select').innerHTML=d.sellers.filter(s=>s.status==='active').map(s=>`<option value="${esc(s.id)}">${esc(s.name)} (${esc(s.login_id)})</option>`).join('');$('#seller-select').innerHTML=d.sellers.map(s=>`<option value="${esc(s.id)}">${esc(s.name)} (${esc(s.login_id)}) · ${esc(s.status)}</option>`).join('');$('#seller-list').innerHTML=`<table><thead><tr><th>Seller</th><th>Login ID</th><th>Mobile</th><th>Status</th><th>Control</th></tr></thead><tbody>${d.sellers.map(s=>`<tr><td>${esc(s.name)}</td><td>${esc(s.login_id)}</td><td>${esc(s.mobile||'—')}</td><td><span class="pill ${s.status}">${s.status}</span></td><td><div class="top-actions"><button class="secondary" data-status="active" data-id="${s.id}">Activate</button><button class="secondary" data-status="suspended" data-id="${s.id}">Suspend</button><button data-status="blocked" data-id="${s.id}">Block</button></div></td></tr>`).join('')}</tbody></table>`;$('#seller-list').querySelectorAll('button[data-status]').forEach(b=>b.onclick=async()=>{try{await api('seller-status',{method:'POST',body:JSON.stringify({sellerId:b.dataset.id,status:b.dataset.status})});notify('Seller status updated');await loadSellers();}catch(e){notify(e.message,true);}});}
 $('#seller-form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{await api('sellers',{method:'POST',body:JSON.stringify({name:f.get('name'),mobile:f.get('mobile'),loginId:f.get('loginId'),email:f.get('email')})});e.target.reset();notify('Seller account created');await loadSellers();}catch(err){notify(err.message,true);}};
+
+function normalizeHeader(x){return String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'');}
+function mapLeadRows(matrix){
+ const headers=(matrix[0]||[]).map(normalizeHeader),aliases={serialNo:['serialnumber','serialno','srno','sno','serial'],name:['name','customername','clientname'],mobile:['contactnumber','mobile','mobileno','phone','phonenumber'],state:['state'],city:['city','district'],requirement:['remark','requirement','notes','customerremark'],budget:['budget','expectedbudget'],machineType:['machinetype','machine','category','product'],date:['date','leaddate']};
+ const ix={};for(const [key,names] of Object.entries(aliases))ix[key]=headers.findIndex(h=>names.includes(h));
+ return matrix.slice(1).filter(row=>row.some(v=>String(v??'').trim())).map((row,i)=>{const o={};for(const [key,col] of Object.entries(ix))o[key]=col>=0?String(row[col]??'').trim():'';if(!o.serialNo)o.serialNo=String(i+1);return o;});
+}
+async function readLeadFile(file){
+ const buf=await file.arrayBuffer();let matrix;
+ if(window.XLSX){const wb=XLSX.read(buf,{type:'array',cellDates:true});matrix=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:'',raw:false});}
+ else{const text=await file.text();matrix=text.trim().split(/\r?\n/).map(line=>line.split(/[\t,]/));}
+ return mapLeadRows(matrix);
+}
+$('#lead-file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const rows=await readLeadFile(f);$('#bulk-result').textContent=rows.length+' rows ready to import.';$('#lead-paste').dataset.parsed=JSON.stringify(rows);}catch(err){notify('File read error: '+err.message,true);}};
+$('#lead-paste').addEventListener('input',()=>{$('#lead-paste').dataset.parsed='';});
+$('#bulk-lead-form').onsubmit=async e=>{
+ e.preventDefault();let rows=[];try{const file=$('#lead-file').files[0];if(file)rows=await readLeadFile(file);else{const raw=$('#lead-paste').value.trim();if(!raw)throw new Error('Excel file upload karo ya rows paste karo.');const matrix=raw.split(/\r?\n/).map(line=>line.split('\t'));rows=mapLeadRows(matrix);}}
+ if(!rows.length)throw new Error('Koi valid data row nahi mili.');if(rows.length>1000)throw new Error('Ek baar mein maximum 1000 leads import kar sakte ho.');
+ const sellerIds=[...$('#bulk-seller-select').selectedOptions].map(o=>o.value);if(!sellerIds.length)throw new Error('Kam se kam ek seller select karo.');
+ const d=await api('leads-bulk',{method:'POST',body:JSON.stringify({rows,sellerIds,consent:$('#bulk-consent').checked})});
+ $('#bulk-result').textContent='Imported: '+d.imported+' · Skipped: '+d.skipped+(d.errors?.length?' · First errors: '+d.errors.map(x=>'Row '+x.row+': '+x.error).join(' | '):'');
+ notify(d.imported+' leads imported and assigned.');$('#lead-file').value='';$('#lead-paste').value='';$('#bulk-consent').checked=false;await loadDashboard();
+ }catch(err){$('#bulk-result').textContent=err.message;notify(err.message,true);}
+};
+$('#download-template').onclick=()=>{
+ const data=[['Serial Number','Name','Contact Number','State','City','Remark','Budget','Machine Type','Date'],['1','Ramesh Kumar','9876543210','Bihar','Darbhanga','Paper plate machine chahiye','₹50000','Paper Plate Machine','2026-12-30']];
+ if(window.XLSX){const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(data),'Leads');XLSX.writeFile(wb,'SIS_Lead_Import_Template.xlsx');}
+ else{const csv=data.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='SIS_Lead_Import_Template.csv';a.click();}
+};
+
 $('#lead-form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{await api('leads',{method:'POST',body:JSON.stringify({customerName:f.get('customerName'),mobile:f.get('mobile'),city:f.get('city'),category:f.get('category'),requirement:f.get('requirement'),price:Number(f.get('price')),notes:f.get('notes'),consent:f.get('consent')==='on',sellerIds:f.getAll('sellerIds')})});e.target.reset();notify('Lead added and assigned');}catch(err){notify(err.message,true);}};
 
 async function loadSellerPlans(){
