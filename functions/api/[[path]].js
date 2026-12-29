@@ -68,6 +68,59 @@ export async function onRequest({request,env}){
    if(admin){const [a,u,p,v]=await Promise.all([env.DB.prepare('SELECT COUNT(*) n FROM assignments').first(),env.DB.prepare("SELECT COUNT(DISTINCT assignment_id) n FROM payments WHERE status='approved'").first(),env.DB.prepare("SELECT COUNT(*) n FROM payments WHERE status='pending'").first(),env.DB.prepare("SELECT COUNT(*) n FROM payments WHERE status='approved'").first()]);return json({assigned:a.n,unlocked:u.n,pending:p.n,approved:v.n});}
    const [a,u,p,v]=await Promise.all([env.DB.prepare('SELECT COUNT(*) n FROM assignments WHERE seller_id=?').bind(user.id).first(),env.DB.prepare("SELECT COUNT(DISTINCT assignment_id) n FROM payments WHERE seller_id=? AND status='approved'").bind(user.id).first(),env.DB.prepare("SELECT COUNT(*) n FROM payments WHERE seller_id=? AND status='pending'").bind(user.id).first(),env.DB.prepare("SELECT COUNT(*) n FROM payments WHERE seller_id=? AND status='approved'").bind(user.id).first()]);return json({assigned:a.n,unlocked:u.n,pending:p.n,approved:v.n});
   }
+  if(path==='seller-plans'&&method==='GET'){
+   if(!admin)return json({error:'Forbidden'},403);
+   const r=await env.DB.prepare("SELECT u.id seller_id,u.name,u.login_id,COALESCE(p.billing_cycle,'monthly') billing_cycle,COALESCE(p.price_paise,0) price_paise,COALESCE(p.lead_limit,0) lead_limit,COALESCE(p.custom_days,0) custom_days FROM users u LEFT JOIN seller_plans p ON p.seller_id=u.id WHERE u.role='seller' ORDER BY u.name").all();
+   return json({plans:r.results});
+  }
+  if(path==='seller-plans'&&method==='POST'){
+   if(user.role!=='admin')return json({error:'Only Super Admin can set seller plans'},403);
+   const b=await body(request),cycle=String(b.billingCycle||'monthly'),price=Math.round(Number(b.price)*100),limit=Math.floor(Number(b.leadLimit)),days=Math.floor(Number(b.customDays||0));
+   if(!['daily','weekly','monthly','custom'].includes(cycle)||!Number.isFinite(price)||price<0||!Number.isInteger(limit)||limit<0||(cycle==='custom'&&(!Number.isInteger(days)||days<1||days>365)))return json({error:'Valid cycle, amount, lead limit and custom days are required'},400);
+   const s=await env.DB.prepare("SELECT id FROM users WHERE id=? AND role='seller'").bind(b.sellerId).first();if(!s)return json({error:'Seller not found'},404);
+   await env.DB.prepare("INSERT INTO seller_plans(seller_id,billing_cycle,price_paise,lead_limit,custom_days,updated_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(seller_id) DO UPDATE SET billing_cycle=excluded.billing_cycle,price_paise=excluded.price_paise,lead_limit=excluded.lead_limit,custom_days=excluded.custom_days,updated_at=CURRENT_TIMESTAMP").bind(b.sellerId,cycle,price,limit,cycle==='custom'?days:null).run();
+   return json({ok:true});
+  }
+  if(path==='subscription-activate'&&method==='POST'){
+   if(user.role!=='admin')return json({error:'Only Super Admin can activate subscriptions'},403);
+   const b=await body(request),sellerId=String(b.sellerId||''),mode=String(b.paymentMode||'cash'),cycle=String(b.billingCycle||''),amount=Math.round(Number(b.amount)*100),limit=Math.floor(Number(b.leadLimit||0)),days=Math.floor(Number(b.customDays||0));
+   if(!['cash','upi','bank','other'].includes(mode)||!['daily','weekly','monthly','custom'].includes(cycle)||!Number.isFinite(amount)||amount<0||!Number.isInteger(limit)||limit<0||(cycle==='custom'&&(!Number.isInteger(days)||days<1||days>365)))return json({error:'Invalid subscription details'},400);
+   const s=await env.DB.prepare("SELECT id FROM users WHERE id=? AND role='seller' AND status='active'").bind(sellerId).first();if(!s)return json({error:'Active seller not found'},404);
+   const start=new Date(),end=new Date(start);if(cycle==='daily')end.setDate(end.getDate()+1);else if(cycle==='weekly')end.setDate(end.getDate()+7);else if(cycle==='monthly')end.setMonth(end.getMonth()+1);else end.setDate(end.getDate()+days);
+   const startAt=start.toISOString(),endAt=end.toISOString(),sid=id();
+   await env.DB.prepare("INSERT INTO seller_subscriptions(id,seller_id,billing_cycle,payment_mode,amount_paise,lead_limit,start_at,end_at,status,note,created_by) VALUES(?,?,?,?,?,?,?,?,'active',?,?)").bind(sid,sellerId,cycle,mode,amount,limit,startAt,endAt,String(b.note||''),user.id).run();
+   await env.DB.prepare("INSERT INTO subscription_payments(id,seller_id,billing_cycle,amount_paise,payment_mode,utr,status,admin_note,reviewed_at,reviewed_by,subscription_id) VALUES(?,?,?,?,?,?, 'approved', ?,CURRENT_TIMESTAMP,?,?)").bind(id(),sellerId,cycle,amount,mode,String(b.reference||''),String(b.note||'Manual activation by Admin'),user.id,sid).run();
+   await env.DB.prepare("INSERT INTO seller_plans(seller_id,billing_cycle,price_paise,lead_limit,custom_days,updated_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(seller_id) DO UPDATE SET billing_cycle=excluded.billing_cycle,price_paise=excluded.price_paise,lead_limit=excluded.lead_limit,custom_days=excluded.custom_days,updated_at=CURRENT_TIMESTAMP").bind(sellerId,cycle,amount,limit,cycle==='custom'?days:null).run();
+   return json({ok:true,subscriptionId:sid,startAt,endAt});
+  }
+  if(path==='subscriptions'&&method==='GET'){
+   if(!admin&&user.role!=='seller')return json({error:'Forbidden'},403);
+   const rows=admin?await env.DB.prepare("SELECT s.*,u.name seller_name FROM seller_subscriptions s JOIN users u ON u.id=s.seller_id ORDER BY s.created_at DESC LIMIT 500").all():await env.DB.prepare("SELECT * FROM seller_subscriptions WHERE seller_id=? ORDER BY created_at DESC LIMIT 100").bind(user.id).all();
+   return json({subscriptions:rows.results});
+  }
+  if(path==='subscription-payments'&&method==='GET'){
+   if(admin){const r=await env.DB.prepare("SELECT p.*,u.name seller_name FROM subscription_payments p JOIN users u ON u.id=p.seller_id ORDER BY p.requested_at DESC LIMIT 500").all();return json({payments:r.results});}
+   const r=await env.DB.prepare("SELECT * FROM subscription_payments WHERE seller_id=? ORDER BY requested_at DESC LIMIT 200").bind(user.id).all();return json({payments:r.results});
+  }
+  if(path==='subscription-payments'&&method==='POST'){
+   if(user.role!=='seller')return json({error:'Only sellers can submit subscription payments'},403);
+   const b=await body(request),plan=await env.DB.prepare("SELECT * FROM seller_plans WHERE seller_id=?").bind(user.id).first();
+   if(!plan||plan.price_paise<=0)return json({error:'SIS Admin has not configured your subscription plan yet'},400);
+   if(!b.utr||String(b.utr).trim().length<6)return json({error:'Enter valid UTR / transaction reference'},400);
+   const pending=await env.DB.prepare("SELECT id FROM subscription_payments WHERE seller_id=? AND status='pending'").bind(user.id).first();if(pending)return json({error:'A subscription payment is already pending verification'},409);
+   await env.DB.prepare("INSERT INTO subscription_payments(id,seller_id,billing_cycle,amount_paise,payment_mode,utr,status) VALUES(?,?,?,?,? ,?,'pending')").bind(id(),user.id,plan.billing_cycle,plan.price_paise,'upi',String(b.utr).trim()).run();
+   return json({ok:true});
+  }
+  if(path==='subscription-review'&&method==='POST'){
+   if(user.role!=='admin')return json({error:'Only Super Admin can verify subscription payments'},403);
+   const b=await body(request),p=await env.DB.prepare("SELECT * FROM subscription_payments WHERE id=? AND status='pending'").bind(b.paymentId).first();if(!p)return json({error:'Pending subscription payment not found'},404);
+   if(!['approve','reject'].includes(b.decision))return json({error:'Invalid decision'},400);
+   if(b.decision==='reject'){await env.DB.prepare("UPDATE subscription_payments SET status='rejected',admin_note=?,reviewed_at=CURRENT_TIMESTAMP,reviewed_by=? WHERE id=?").bind(String(b.note||''),user.id,p.id).run();return json({ok:true});}
+   const plan=await env.DB.prepare("SELECT * FROM seller_plans WHERE seller_id=?").bind(p.seller_id).first();if(!plan)return json({error:'Seller plan no longer exists'},409);
+   const start=new Date(),end=new Date(start);if(p.billing_cycle==='daily')end.setDate(end.getDate()+1);else if(p.billing_cycle==='weekly')end.setDate(end.getDate()+7);else if(p.billing_cycle==='monthly')end.setMonth(end.getMonth()+1);else end.setDate(end.getDate()+(plan.custom_days||1));
+   const sid=id();await env.DB.prepare("INSERT INTO seller_subscriptions(id,seller_id,billing_cycle,payment_mode,amount_paise,lead_limit,start_at,end_at,status,note,created_by) VALUES(?,?,?,?,?,?,?,?,'active',?,?)").bind(sid,p.seller_id,p.billing_cycle,p.payment_mode,p.amount_paise,plan.lead_limit,start.toISOString(),end.toISOString(),String(b.note||'UPI payment approved'),user.id).run();
+   await env.DB.prepare("UPDATE subscription_payments SET status='approved',admin_note=?,reviewed_at=CURRENT_TIMESTAMP,reviewed_by=?,subscription_id=? WHERE id=?").bind(String(b.note||''),user.id,sid,p.id).run();return json({ok:true});
+  }
   if(path==='payment-settings'&&method==='GET'){
    const rows=await env.DB.prepare("SELECT key,value FROM app_settings WHERE key IN ('upiId','payeeName','instructions','qrDataUrl')").all();
    const settings=Object.fromEntries(rows.results.map(r=>[r.key,r.value]));
@@ -101,7 +154,9 @@ export async function onRequest({request,env}){
   }
   if(path==='leads'&&method==='GET'){
    if(admin){const r=await env.DB.prepare('SELECT l.id,l.category,l.city,l.requirement,l.price_paise,l.created_at,COUNT(a.id) assigned_count FROM leads l LEFT JOIN assignments a ON a.lead_id=l.id GROUP BY l.id ORDER BY l.created_at DESC LIMIT 300').all();return json({leads:r.results});}
-   const r=await env.DB.prepare("SELECT a.id assignment_id,l.category,l.city,l.requirement,l.price_paise,l.created_at,CASE WHEN EXISTS(SELECT 1 FROM payments p WHERE p.assignment_id=a.id AND p.status='approved') THEN 1 ELSE 0 END unlocked,CASE WHEN EXISTS(SELECT 1 FROM payments p WHERE p.assignment_id=a.id AND p.status='pending') THEN 1 ELSE 0 END payment_pending,CASE WHEN EXISTS(SELECT 1 FROM payments p WHERE p.assignment_id=a.id AND p.status='approved') THEN l.customer_name ELSE NULL END customer_name,CASE WHEN EXISTS(SELECT 1 FROM payments p WHERE p.assignment_id=a.id AND p.status='approved') THEN l.mobile ELSE NULL END mobile FROM assignments a JOIN leads l ON l.id=a.lead_id WHERE a.seller_id=? AND l.status='active' ORDER BY a.assigned_at DESC").bind(user.id).all();return json({leads:r.results});
+   const active=await env.DB.prepare("SELECT * FROM seller_subscriptions WHERE seller_id=? AND status='active' AND start_at<=? AND end_at>? ORDER BY end_at DESC LIMIT 1").bind(user.id,new Date().toISOString(),new Date().toISOString()).first();
+   if(!active)return json({leads:[],subscription:null});
+   const r=await env.DB.prepare("SELECT a.id assignment_id,l.category,l.city,l.requirement,l.price_paise,l.created_at,a.assigned_at,1 unlocked, l.customer_name,l.mobile FROM assignments a JOIN leads l ON l.id=a.lead_id WHERE a.seller_id=? AND l.status='active' AND a.assigned_at>=? AND a.assigned_at<? ORDER BY a.assigned_at DESC LIMIT ?").bind(user.id,active.start_at,active.end_at,Math.max(1,active.lead_limit||500)).all();return json({leads:r.results,subscription:active});
   }
   if(path==='payments'&&method==='POST'){
    if(user.role!=='seller')return json({error:'Only sellers can submit payment references'},403);const b=await body(request);if(!b.assignmentId||!b.utr||String(b.utr).length<6)return json({error:'Assignment and valid UTR are required'},400);
