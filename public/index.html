@@ -34,7 +34,7 @@
     </section>
   </main>
   <footer>© SURESH INTEGRATED SERVICES · SIS B2B</footer>
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script><script src="/config.js?v=20261230-otp"></script><script src="/app.js?v=20261230-otp"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script><script src="/config.js?v=20261230-otpfix2"></script><script src="/app.js?v=20261230-otpfix2"></script>
   <script>
     (function () {
       const btn = document.getElementById('request-otp');
@@ -56,6 +56,35 @@
           status.textContent = data.message || 'OTP request processed. Check your Gmail inbox and spam.';
         } catch (error) {
           status.textContent = error.message || 'OTP request failed. Please try again.';
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    })();
+
+    (function () {
+      const btn = document.getElementById('verify-otp');
+      if (!btn) return;
+      btn.onclick = null;
+      btn.addEventListener('click', async function () {
+        const status = document.getElementById('login-error');
+        const email = document.querySelector('#login-form [name="email"]')?.value?.trim();
+        const otp = document.querySelector('#login-form [name="otp"]')?.value?.trim();
+        status.textContent = 'Verifying OTP...';
+        btn.disabled = true;
+        try {
+          if (!/^\\d{6}$/.test(otp || '')) throw new Error('6-digit OTP enter karo');
+          const response = await fetch('/api/verify-otp', {
+            method: 'POST', credentials: 'same-origin',
+            headers: {'Content-Type': 'application/json', 'X-SIS-Portal': 'admin'},
+            body: JSON.stringify({email, otp})
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.error || ('Verification failed (' + response.status + ')'));
+          status.textContent = 'Login successful. Opening dashboard...';
+          window.location.reload();
+        } catch (error) {
+          status.textContent = 'Login failed: ' + (error.message || 'Please try again');
         } finally {
           btn.disabled = false;
         }
