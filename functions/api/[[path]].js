@@ -4,8 +4,8 @@ const unb64u=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');s+='='.repeat((4-s.leng
 const enc=new TextEncoder();
 const PBKDF2_ITERATIONS=100000;
 async function derivePassword(password,salt,iterations){const key=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveBits']);const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt,iterations},key,256);return b64u(bits);}
-async function hashPassword(password,salt){const digest=await derivePassword(password,salt,PBKDF2_ITERATIONS);return `pbkdf2${PBKDF2_ITERATIONS}${b64u(salt)}${digest}`;}
-async function verifyPassword(password,stored){try{const [alg,it,salt,expected]=stored.split('
+async function hashPassword(password,salt){const digest=await derivePassword(password,salt,PBKDF2_ITERATIONS);return ['pbkdf2',PBKDF2_ITERATIONS,b64u(salt),digest].join('$');}
+async function verifyPassword(password,stored){try{const [alg,it,salt,expected]=stored.split('$');const iterations=Number(it);if(alg!=='pbkdf2'||!Number.isInteger(iterations)||iterations<1||iterations>100000||!salt||!expected)return false;return (await derivePassword(password,unb64u(salt),iterations))===expected;}catch{return false;}}
 async function tokenHash(token){const d=await crypto.subtle.digest('SHA-256',enc.encode(token));return b64u(d);}
 async function getUser(request,env){const cookie=request.headers.get('Cookie')||'';const token=cookie.match(/(?:^|;\s*)sis_session=([^;]+)/)?.[1];if(!token)return null;const th=await tokenHash(decodeURIComponent(token));const row=await env.DB.prepare('SELECT u.id,u.login_id,u.name,u.role,u.status,u.must_change_password,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?').bind(th).first();if(!row||row.expires_at<Date.now()||row.status!=='active')return null;return row;}
 async function body(req){try{return await req.json();}catch{return {};}}
