@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#102a43"><title>SIS Seller Portal</title>
-  <link rel="stylesheet" href="/styles.css?v=20261230-seller-ui3">
+  <link rel="stylesheet" href="/styles.css?v=20261230-account-ledger1">
 </head>
 <body class="seller-portal">
   <header><div class="brand">SIS <span>SELLER</span></div><div id="session-area"></div></header>
@@ -25,7 +25,7 @@
       <div class="welcome"><div><p class="eyebrow">SELLER DASHBOARD</p><h1 id="hello">Welcome</h1><p class="muted" id="role-label">Seller Portal</p></div><button class="secondary" id="refresh">Refresh</button></div>
       <div id="stats" class="stats"></div>
       <div id="seller-area">
-        <section class="panel"><h2>My Subscription</h2><div id="my-subscription"></div></section>
+        <section class="panel"><h2>My Account Summary</h2><div id="account-summary"></div></section>\n        <section class="panel"><h2>My Subscription</h2><div id="my-subscription"></div></section>
         <section class="panel"><h2>My Assigned Leads</h2><p class="muted">Manage customer follow-ups, update lead status and keep notes in your CRM.</p><div class="form-grid"><label>Search leads<input id="lead-search" placeholder="Name, mobile, city, machine..."></label><label>Filter by status<select id="lead-status-filter"><option value="">All Statuses</option><option value="new">New</option><option value="contacted">Contacted</option><option value="interested">Interested</option><option value="follow-up">Follow-up</option><option value="converted">Converted</option><option value="not-interested">Not Interested</option></select></label><div><button type="button" class="secondary" id="export-leads">Download Editable Excel</button><p class="small muted">Excel में Deal Yes/No, Closed Yes/No, Follow-up Date और अपना Remark भरें।</p></div></div><div id="my-leads" class="lead-grid"></div></section>
         <section class="panel"><h2>Payment History</h2><div id="my-payments" class="table-wrap"></div></section>
       </div>
