@@ -148,7 +148,7 @@ export async function onRequest({request,env}){
    return json({ok:true,message:'Payment settings saved'});
   }
   if(path==='sellers'&&method==='GET'){
-   if(!admin)return json({error:'Forbidden'},403);const r=await env.DB.prepare("SELECT id,name,login_id,mobile,status,created_at FROM users WHERE role='seller' ORDER BY created_at DESC").all();return json({sellers:r.results});
+   if(!admin)return json({error:'Forbidden'},403);const r=await env.DB.prepare("SELECT u.id,u.name,u.login_id,u.mobile,u.status,u.created_at,(SELECT COUNT(*) FROM assignments a WHERE a.seller_id=u.id) lead_count,(SELECT COALESCE(SUM(p.amount_paise),0) FROM subscription_payments p WHERE p.seller_id=u.id AND p.status='approved') paid_total,(SELECT MAX(s.end_at) FROM seller_subscriptions s WHERE s.seller_id=u.id AND s.status='active') subscription_end FROM users u WHERE u.role='seller' ORDER BY u.created_at DESC").all();return json({sellers:r.results});
   }
   if(path==='sellers'&&method==='POST'){
    if(!admin)return json({error:'Forbidden'},403);const b=await body(request);const email=String(b.email||'').trim().toLowerCase();if(!b.name||!b.loginId||!/^\S+@\S+\.\S+$/.test(email))return json({error:'Name, Login ID and valid seller email are required'},400);
