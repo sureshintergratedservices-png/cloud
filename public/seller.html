@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102a43"><title>SIS Seller Portal</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header><div class="brand">SIS <span>SELLER</span></div><div id="session-area"></div></header>
+  <main>
+    <section id="login-view" class="panel narrow">
+      <p class="eyebrow">SURESH INTEGRATED SERVICES</p><h1>Seller Login</h1><p class="muted">SIS B2B Seller Portal</p>
+      <form id="login-form">
+        <label>Registered Seller Gmail<input name="email" type="email" autocomplete="email" required></label>
+        <button type="submit">Get Login OTP</button>
+        <p id="login-error" class="error" role="alert"></p>
+        <label>6-Digit OTP<input name="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"></label>
+        <button type="button" id="verify-otp">Verify & Login</button>
+        <button type="button" class="secondary" id="resend-otp">Resend OTP</button>
+      </form>
+      <p class="small muted">Only active seller accounts registered by SIS Admin can access this portal.</p>
+      <p class="small"><a href="/">Admin / Main Login</a></p>
+    </section>
+    <section id="app-view" hidden>
+      <div class="welcome"><div><p class="eyebrow">SELLER DASHBOARD</p><h1 id="hello">Welcome</h1><p class="muted" id="role-label">Seller Portal</p></div><button class="secondary" id="refresh">Refresh</button></div>
+      <div id="stats" class="stats"></div>
+      <div id="seller-area">
+        <section class="panel"><h2>My Assigned Leads</h2><p class="muted">Only leads assigned to your account are shown. Customer contact details unlock after admin verifies your payment.</p><div id="my-leads" class="lead-grid"></div></section>
+        <section class="panel"><h2>My Payment History</h2><div id="my-payments" class="table-wrap"></div></section>
+      </div>
+      <p id="notice" role="status" class="notice"></p>
+    </section>
+  </main>
+  <footer>© SURESH INTEGRATED SERVICES · SIS Seller Portal</footer>
+  <script src="/config.js"></script><script src="/seller.js"></script>
+</body></html>
