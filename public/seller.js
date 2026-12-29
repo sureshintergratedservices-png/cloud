@@ -4,7 +4,7 @@ let me = null;
 let paymentSettings={upiId:'demo@sis.invalid',payeeName:'SIS PAYMENT DEMO — NOT A REAL PAYEE',instructions:'DEMO ONLY — DO NOT TRANSFER MONEY.',qrDataUrl:''};
 async function loadPaymentSettings(){paymentSettings=await api('payment-settings');}
 async function api(path, options={}) {
-  const res = await fetch('/api/'+path,{credentials:'same-origin',headers:{'Content-Type':'application/json',...(options.headers||{})},...options});
+  const res = await fetch('/api/'+path,{credentials:'same-origin',headers:{'Content-Type':'application/json','X-SIS-Portal':'seller',...(options.headers||{})},...options});
   const data = await res.json().catch(()=>({error:'Unexpected server response'}));
   if(!res.ok) throw new Error(data.error || 'Request failed');
   return data;
