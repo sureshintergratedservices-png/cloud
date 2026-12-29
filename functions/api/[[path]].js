@@ -7,9 +7,10 @@ async function derivePassword(password,salt,iterations){const key=await crypto.s
 async function hashPassword(password,salt){const digest=await derivePassword(password,salt,PBKDF2_ITERATIONS);return ['pbkdf2',PBKDF2_ITERATIONS,b64u(salt),digest].join('$');}
 async function verifyPassword(password,stored){try{const [alg,it,salt,expected]=stored.split('$');const iterations=Number(it);if(alg!=='pbkdf2'||!Number.isInteger(iterations)||iterations<1||iterations>100000||!salt||!expected)return false;return (await derivePassword(password,unb64u(salt),iterations))===expected;}catch{return false;}}
 async function tokenHash(token){const d=await crypto.subtle.digest('SHA-256',enc.encode(token));return b64u(d);}
-async function getUser(request,env){const cookie=request.headers.get('Cookie')||'';const token=cookie.match(/(?:^|;\s*)sis_session=([^;]+)/)?.[1];if(!token)return null;const th=await tokenHash(decodeURIComponent(token));const row=await env.DB.prepare('SELECT u.id,u.login_id,u.name,u.role,u.status,u.must_change_password,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?').bind(th).first();if(!row||row.expires_at<Date.now()||row.status!=='active')return null;return row;}
+function portalName(request){return request.headers.get('X-SIS-Portal')==='seller'?'seller':'admin';}
+async function getUser(request,env){const cookieHeader=request.headers.get('Cookie')||'';const token=cookieHeader.match(new RegExp('(?:^|;\\s*)sis_'+portalName(request)+'_session=([^;]+)'))?.[1];if(!token)return null;const th=await tokenHash(decodeURIComponent(token));const row=await env.DB.prepare('SELECT u.id,u.login_id,u.name,u.role,u.status,u.must_change_password,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?').bind(th).first();if(!row||row.expires_at<Date.now()||row.status!=='active')return null;return row;}
 async function body(req){try{return await req.json();}catch{return {};}}
-function cookie(value,maxAge){return `sis_session=${encodeURIComponent(value)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${maxAge}`;}
+function cookie(value,maxAge,request){return `sis_${portalName(request)}_session=${encodeURIComponent(value)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${maxAge}`;}
 const id=()=>crypto.randomUUID();
 const strongPassword=p=>typeof p==='string'&&p.length>=12&&/[A-Z]/.test(p)&&/[a-z]/.test(p)&&/[0-9]/.test(p)&&/[^A-Za-z0-9]/.test(p);
 export async function onRequest({request,env}){
@@ -45,7 +46,7 @@ export async function onRequest({request,env}){
    await env.DB.prepare('DELETE FROM login_otps WHERE email=?').bind(email).run();
    const token=b64u(crypto.getRandomValues(new Uint8Array(32))),th=await tokenHash(token),expires=Date.now()+7*24*60*60*1000;
    await env.DB.prepare('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)').bind(th,row.user_id,expires).run();
-   return new Response(JSON.stringify({id:row.user_id,loginId:row.login_id,name:row.name,role:row.role,mustChangePassword:false}),{headers:{'Content-Type':'application/json','Cache-Control':'no-store','Set-Cookie':cookie(token,7*24*60*60)}});
+   return new Response(JSON.stringify({id:row.user_id,loginId:row.login_id,name:row.name,role:row.role,mustChangePassword:false}),{headers:{'Content-Type':'application/json','Cache-Control':'no-store','Set-Cookie':cookie(token,7*24*60*60,request)}});
   }
   if(path==='login'&&method==='POST'){
    const b=await body(request);if(!b.loginId||!b.password)return json({error:'Login ID and password required'},400);
@@ -56,10 +57,10 @@ export async function onRequest({request,env}){
    return new Response(JSON.stringify({id:u.id,loginId:u.login_id,name:u.name,role:u.role,mustChangePassword:!!u.must_change_password}),{headers:{'Content-Type':'application/json','Cache-Control':'no-store','Set-Cookie':cookie(token,7*24*60*60)}});
   }
   if(path==='logout'&&method==='POST'){
-   const c=request.headers.get('Cookie')||'',t=c.match(/(?:^|;\s*)sis_session=([^;]+)/)?.[1];if(t)await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(await tokenHash(decodeURIComponent(t))).run();
-   return new Response(JSON.stringify({ok:true}),{headers:{'Content-Type':'application/json','Set-Cookie':cookie('',0)}});
+   const c=request.headers.get('Cookie')||'',t=c.match(new RegExp('(?:^|;\\s*)sis_'+portalName(request)+'_session=([^;]+)'))?.[1];if(t)await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(await tokenHash(decodeURIComponent(t))).run();
+   return new Response(JSON.stringify({ok:true}),{headers:{'Content-Type':'application/json','Set-Cookie':cookie('',0,request)}});
   }
-  const user=await getUser(request,env);if(!user)return json({error:'Please log in'},401);
+    const user=await getUser(request,env);if(!user)return json({error:'Please log in'},401);
   if(path==='me'&&method==='GET')return json({id:user.id,loginId:user.login_id,name:user.name,role:user.role,mustChangePassword:!!user.must_change_password});
   if(user.must_change_password && !['change-password','logout','me'].includes(path))return json({error:'You must change your temporary password before continuing'},403);
   const admin=['admin','staff'].includes(user.role);
