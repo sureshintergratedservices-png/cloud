@@ -122,13 +122,6 @@ export async function onRequest({request,env}){
   return json({error:'Not found'},404);
  }catch(e){console.error('SIS API failure',method,path,e?.stack||e);return json({error:'Server error. Check Pages Functions logs.',detail:String(e?.message||e)},500);}
 }
-),iterations=Number(it);if(alg!=='pbkdf2'||!Number.isInteger(iterations)||iterations<1||iterations>100000||!salt||!expected)return false;const actual=await derivePassword(password,unb64u(salt),iterations);return actual===expected;}catch{return false;}}
-async function tokenHash(token){const d=await crypto.subtle.digest('SHA-256',enc.encode(token));return b64u(d);}
-async function getUser(request,env){const cookie=request.headers.get('Cookie')||'';const token=cookie.match(/(?:^|;\s*)sis_session=([^;]+)/)?.[1];if(!token)return null;const th=await tokenHash(decodeURIComponent(token));const row=await env.DB.prepare('SELECT u.id,u.login_id,u.name,u.role,u.status,u.must_change_password,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?').bind(th).first();if(!row||row.expires_at<Date.now()||row.status!=='active')return null;return row;}
-async function body(req){try{return await req.json();}catch{return {};}}
-function cookie(value,maxAge){return `sis_session=${encodeURIComponent(value)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${maxAge}`;}
-const id=()=>crypto.randomUUID();
-const strongPassword=p=>typeof p==='string'&&p.length>=12&&/[A-Z]/.test(p)&&/[a-z]/.test(p)&&/[0-9]/.test(p)&&/[^A-Za-z0-9]/.test(p);
 export async function onRequest({request,env}){
  if(!env.DB)return json({error:'Database is not configured. Bind your D1 database as DB.'},503);
  const url=new URL(request.url),path=url.pathname.replace('/api/',''),method=request.method;
