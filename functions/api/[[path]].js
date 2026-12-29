@@ -54,7 +54,7 @@ export async function onRequest({request,env}){
    if(!u||u.status!=='active'||!(await verifyPassword(String(b.password),u.password_hash)))return json({error:'Invalid login details or account is not active'},401);
    const token=b64u(crypto.getRandomValues(new Uint8Array(32))),th=await tokenHash(token),expires=Date.now()+7*24*60*60*1000;
    await env.DB.prepare('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)').bind(th,u.id,expires).run();
-   return new Response(JSON.stringify({id:u.id,loginId:u.login_id,name:u.name,role:u.role,mustChangePassword:!!u.must_change_password}),{headers:{'Content-Type':'application/json','Cache-Control':'no-store','Set-Cookie':cookie(token,7*24*60*60)}});
+   return new Response(JSON.stringify({id:u.id,loginId:u.login_id,name:u.name,role:u.role,mustChangePassword:!!u.must_change_password}),{headers:{'Content-Type':'application/json','Cache-Control':'no-store','Set-Cookie':cookie(token,7*24*60*60,request)}});
   }
   if(path==='logout'&&method==='POST'){
    const c=request.headers.get('Cookie')||'',t=c.match(new RegExp('(?:^|;\\s*)sis_'+portalName(request)+'_session=([^;]+)'))?.[1];if(t)await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(await tokenHash(decodeURIComponent(t))).run();
