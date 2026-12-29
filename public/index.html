@@ -11,6 +11,7 @@
     <section id="login-view" class="panel narrow">
       <p class="eyebrow">SURESH INTEGRATED SERVICES</p><h1>Welcome to SIS B2B</h1><p class="muted">Secure lead marketplace</p>
       <form id="login-form"><label>Login ID<input name="loginId" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button>Secure Login</button><p id="login-error" class="error"></p></form>
+      <p class="small muted">Forgot your password? <a href="mailto:sureshintergratedservices@gmail.com?subject=SIS%20B2B%20Password%20Reset%20Request">Email SIS support for a manual reset</a>.</p>
     </section>
     <section id="app-view" hidden>
       <div class="welcome"><div><p class="eyebrow">DASHBOARD</p><h1 id="hello">Welcome</h1><p class="muted" id="role-label"></p></div><button class="secondary" id="refresh">Refresh</button></div>
@@ -27,7 +28,7 @@
         <section class="panel"><h2>My Assigned Leads</h2><p class="muted">Only leads assigned to your account are shown. Customer contact details unlock after admin verifies your payment.</p><div id="my-leads" class="lead-grid"></div></section>
         <section class="panel"><h2>My Payment History</h2><div id="my-payments" class="table-wrap"></div></section>
       </div>
-      <section class="panel"><h2>Change Password</h2><form id="password-form" class="form-grid"><label>Current Password<input name="currentPassword" type="password" required></label><label>New Password (12+ chars, upper/lowercase, number, symbol)<input name="newPassword" type="password" minlength="12" required></label><button>Update Password</button></form></section>
+      <section class="panel" id="password-panel" hidden><h2 id="password-title">Change Password</h2><p id="password-required" class="muted" hidden>For security, you must change your temporary password before opening the dashboard.</p><form id="password-form" class="form-grid"><label>Current Password<input name="currentPassword" type="password" required></label><label>New Password (12+ chars, upper/lowercase, number, symbol)<input name="newPassword" type="password" minlength="12" required></label><button>Update Password</button></form></section>
       <p id="notice" role="status" class="notice"></p>
     </section>
   </main>
