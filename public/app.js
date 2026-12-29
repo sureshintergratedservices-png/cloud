@@ -2,7 +2,7 @@ const $ = s => document.querySelector(s);
 const money = p => '₹' + (Number(p||0)/100).toLocaleString('en-IN',{maximumFractionDigits:2});
 let me = null;
 async function api(path, options={}) {
-  const res = await fetch('/api/'+path,{credentials:'same-origin',headers:{'Content-Type':'application/json',...(options.headers||{})},...options});
+  const res = await fetch('/api/'+path,{credentials:'same-origin',headers:{'Content-Type':'application/json','X-SIS-Portal':'admin',...(options.headers||{})},...options});
   const data = await res.json().catch(()=>({error:'Unexpected server response'}));
   if(!res.ok) throw new Error([data.error || 'Request failed', data.detail ? 'Details: '+data.detail : ''].filter(Boolean).join(' · '));
   return data;
