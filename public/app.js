@@ -17,7 +17,30 @@ $('#login-form').onsubmit=async e=>{e.preventDefault();await requestOtp();};
 $('#resend-otp').onclick=requestOtp;
 $('#verify-otp').onclick=async()=>{const email=$('#login-form [name="email"]').value.trim(),otp=$('#login-form [name="otp"]').value.trim();$('#login-error').textContent='';try{me=await api('verify-otp',{method:'POST',body:JSON.stringify({email,otp})});showApp();await loadDashboard();}catch(err){$('#login-error').textContent=err.message;} };
 $('#refresh').onclick=loadDashboard;
-async function loadDashboard(){if(!me||me.mustChangePassword)return;try{const d=await api('dashboard');$('#stats').innerHTML=[['Assigned Leads',d.assigned],['Unlocked Leads',d.unlocked],['Pending Payments',d.pending],['Approved Payments',d.approved]].map(([k,v])=>`<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('');if(me.role==='admin'||me.role==='staff'){await Promise.all([loadSellers(),loadAdminPayments()]);}else{await Promise.all([loadMyLeads(),loadMyPayments()]);}}catch(e){notify(e.message,true);}}
+let paymentQrDataUrl='';
+async function loadPaymentSettings(){
+ if(!me||me.role!=='admin')return;
+ const d=await api('payment-settings');
+ const f=$('#payment-settings-form');
+ f.elements.upiId.value=d.upiId||'';
+ f.elements.payeeName.value=d.payeeName||'';
+ f.elements.instructions.value=d.instructions||'';
+ paymentQrDataUrl=d.qrDataUrl||'';
+ const img=$('#payment-qr-preview');img.src=paymentQrDataUrl;img.hidden=!paymentQrDataUrl;
+ $('#payment-settings-note').textContent=d.demoMode?'Demo payment is active. Add your real UPI ID and QR when ready.':'Current payment settings are active.';
+}
+$('#payment-settings-form').onsubmit=async e=>{
+ e.preventDefault();const f=new FormData(e.target);
+ try{await api('payment-settings',{method:'POST',body:JSON.stringify({upiId:f.get('upiId'),payeeName:f.get('payeeName'),instructions:f.get('instructions'),qrDataUrl:paymentQrDataUrl})});notify('Payment settings saved. Seller portal will show the updated details.');await loadPaymentSettings();}
+ catch(err){notify(err.message,true);}
+};
+$('#payment-settings-form [name="qrFile"]').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;
+ if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>300*1024){notify('PNG, JPG or WEBP QR image 300 KB se chhoti honi chahiye.',true);e.target.value='';return;}
+ const reader=new FileReader();reader.onload=()=>{paymentQrDataUrl=String(reader.result);const img=$('#payment-qr-preview');img.src=paymentQrDataUrl;img.hidden=false;};reader.onerror=()=>notify('QR image read nahi ho payi.',true);reader.readAsDataURL(file);
+};
+$('#clear-payment-qr').onclick=()=>{paymentQrDataUrl='';$('#payment-qr-preview').src='';$('#payment-qr-preview').hidden=true;$('#payment-settings-form [name="qrFile"]').value='';};
+async function loadDashboard(){if(!me||me.mustChangePassword)return;try{const d=await api('dashboard');$('#stats').innerHTML=[['Assigned Leads',d.assigned],['Unlocked Leads',d.unlocked],['Pending Payments',d.pending],['Approved Payments',d.approved]].map(([k,v])=>`<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('');if(me.role==='admin'||me.role==='staff'){await Promise.all([loadSellers(),loadAdminPayments(),...(me.role==='admin'?[loadPaymentSettings()]:[])]);}else{await Promise.all([loadMyLeads(),loadMyPayments()]);}}catch(e){notify(e.message,true);}}
 async function loadSellers(){const d=await api('sellers');$('#seller-select').innerHTML=d.sellers.map(s=>`<option value="${esc(s.id)}">${esc(s.name)} (${esc(s.login_id)}) · ${esc(s.status)}</option>`).join('');$('#seller-list').innerHTML=`<table><thead><tr><th>Seller</th><th>Login ID</th><th>Mobile</th><th>Status</th><th>Control</th></tr></thead><tbody>${d.sellers.map(s=>`<tr><td>${esc(s.name)}</td><td>${esc(s.login_id)}</td><td>${esc(s.mobile||'—')}</td><td><span class="pill ${s.status}">${s.status}</span></td><td><div class="top-actions"><button class="secondary" data-status="active" data-id="${s.id}">Activate</button><button class="secondary" data-status="suspended" data-id="${s.id}">Suspend</button><button data-status="blocked" data-id="${s.id}">Block</button></div></td></tr>`).join('')}</tbody></table>`;$('#seller-list').querySelectorAll('button[data-status]').forEach(b=>b.onclick=async()=>{try{await api('seller-status',{method:'POST',body:JSON.stringify({sellerId:b.dataset.id,status:b.dataset.status})});notify('Seller status updated');await loadSellers();}catch(e){notify(e.message,true);}});}
 $('#seller-form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{await api('sellers',{method:'POST',body:JSON.stringify({name:f.get('name'),mobile:f.get('mobile'),loginId:f.get('loginId'),email:f.get('email')})});e.target.reset();notify('Seller account created');await loadSellers();}catch(err){notify(err.message,true);}};
 $('#lead-form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{await api('leads',{method:'POST',body:JSON.stringify({customerName:f.get('customerName'),mobile:f.get('mobile'),city:f.get('city'),category:f.get('category'),requirement:f.get('requirement'),price:Number(f.get('price')),notes:f.get('notes'),consent:f.get('consent')==='on',sellerIds:f.getAll('sellerIds')})});e.target.reset();notify('Lead added and assigned');}catch(err){notify(err.message,true);}};
