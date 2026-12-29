@@ -61,7 +61,8 @@
       if (!response.ok) throw new Error(data.error || ((verify ? 'Verification' : 'OTP request') + ' failed (' + response.status + ')'));
       if (verify) {
         status.textContent = 'Login successful. Opening dashboard...';
-        window.location.reload();
+        if (typeof window.SIS_login !== 'function') throw new Error('Dashboard login handler is not ready. Refresh once and try again.');
+        await window.SIS_login(data);
       } else {
         status.textContent = data.message || 'OTP request processed. Gmail inbox aur Spam check karo.';
       }
