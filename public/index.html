@@ -10,7 +10,7 @@
   <main>
     <section id="login-view" class="panel narrow">
       <p class="eyebrow">SURESH INTEGRATED SERVICES</p><h1>Welcome to SIS B2B</h1><p class="muted">Secure lead marketplace</p>
-      <form id="login-form"><label>Registered Gmail<input name="email" type="email" autocomplete="email" required></label><button type="submit">Get OTP</button><p id="login-error" class="error"></p><label>6-Digit OTP<input name="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"></label><button type="button" id="verify-otp">Verify & Login</button><button type="button" class="secondary" id="resend-otp">Resend OTP</button></form>
+      <form id="login-form" onsubmit="event.preventDefault(); return false;"><label>Registered Gmail<input name="email" type="email" autocomplete="email" required></label><button type="submit">Get OTP</button><p id="login-error" class="error"></p><label>6-Digit OTP<input name="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"></label><button type="button" id="verify-otp">Verify & Login</button><button type="button" class="secondary" id="resend-otp">Resend OTP</button></form>
       <p class="small muted">Only registered and active SIS accounts can log in using Gmail OTP.</p>
     </section>
     <section id="app-view" hidden>
