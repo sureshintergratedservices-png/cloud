@@ -14,6 +14,36 @@ export async function onRequest({request,env}){
  if(!env.DB)return json({error:'Database is not configured. Bind your D1 database as DB.'},503);
  const url=new URL(request.url),path=url.pathname.replace('/api/',''),method=request.method;
  try{
+  if(path==='send-otp'&&method==='POST'){
+   const b=await body(request),email=String(b.email||'').trim().toLowerCase();
+   if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))return json({error:'Enter a valid Gmail address'},400);
+   if(!env.OTP_MAILER_URL||!env.OTP_MAILER_SECRET)return json({error:'OTP service is not configured yet'},503);
+   const u=await env.DB.prepare("SELECT id FROM users WHERE lower(email)=? AND status='active'").bind(email).first();
+   if(!u)return json({ok:true,message:'If this email is registered, an OTP will be sent.'});
+   const old=await env.DB.prepare('SELECT last_sent_at FROM login_otps WHERE email=?').bind(email).first();
+   if(old&&Date.now()-old.last_sent_at<60000)return json({error:'Please wait 60 seconds before requesting another OTP'},429);
+   const otp=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,'0');
+   const digest=await crypto.subtle.digest('SHA-256',enc.encode(email+':'+otp+':'+env.OTP_MAILER_SECRET));
+   const otpHash=b64u(digest),now=Date.now();
+   await env.DB.prepare('INSERT INTO login_otps(email,user_id,otp_hash,expires_at,attempts,last_sent_at) VALUES(?,?,?,?,0,?) ON CONFLICT(email) DO UPDATE SET user_id=excluded.user_id,otp_hash=excluded.otp_hash,expires_at=excluded.expires_at,attempts=0,last_sent_at=excluded.last_sent_at').bind(email,u.id,otpHash,now+300000,now).run();
+   const sent=await fetch(env.OTP_MAILER_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:env.OTP_MAILER_SECRET,to:email,otp})});
+   if(!sent.ok){await env.DB.prepare('DELETE FROM login_otps WHERE email=?').bind(email).run();return json({error:'Could not send OTP. Please try again later.'},502);}
+   const result=await sent.json().catch(()=>({ok:false}));
+   if(!result.ok){await env.DB.prepare('DELETE FROM login_otps WHERE email=?').bind(email).run();return json({error:'Could not send OTP. Please try again later.'},502);}
+   return json({ok:true,message:'If this email is registered, an OTP will be sent.'});
+  }
+  if(path==='verify-otp'&&method==='POST'){
+   const b=await body(request),email=String(b.email||'').trim().toLowerCase(),otp=String(b.otp||'');
+   if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||!/^\\d{6}$/.test(otp))return json({error:'Enter email and 6-digit OTP'},400);
+   const row=await env.DB.prepare("SELECT o.*,u.login_id,u.name,u.role,u.status,u.must_change_password FROM login_otps o JOIN users u ON u.id=o.user_id WHERE o.email=?").bind(email).first();
+   if(!row||row.status!=='active'||row.expires_at<Date.now()||row.attempts>=5)return json({error:'OTP is invalid or expired'},401);
+   const digest=await crypto.subtle.digest('SHA-256',enc.encode(email+':'+otp+':'+env.OTP_MAILER_SECRET));
+   if(b64u(digest)!==row.otp_hash){await env.DB.prepare('UPDATE login_otps SET attempts=attempts+1 WHERE email=?').bind(email).run();return json({error:'OTP is invalid or expired'},401);}
+   await env.DB.prepare('DELETE FROM login_otps WHERE email=?').bind(email).run();
+   const token=b64u(crypto.getRandomValues(new Uint8Array(32))),th=await tokenHash(token),expires=Date.now()+7*24*60*60*1000;
+   await env.DB.prepare('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)').bind(th,row.user_id,expires).run();
+   return new Response(JSON.stringify({id:row.user_id,loginId:row.login_id,name:row.name,role:row.role,mustChangePassword:false}),{headers:{'Content-Type':'application/json','Cache-Control':'no-store','Set-Cookie':cookie(token,7*24*60*60)}});
+  }
   if(path==='login'&&method==='POST'){
    const b=await body(request);if(!b.loginId||!b.password)return json({error:'Login ID and password required'},400);
    const u=await env.DB.prepare('SELECT * FROM users WHERE login_id=?').bind(String(b.loginId).trim()).first();
