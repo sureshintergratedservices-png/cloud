@@ -16,7 +16,7 @@ export async function onRequest({request,env}){
  try{
   if(path==='send-otp'&&method==='POST'){
    const b=await body(request),email=String(b.email||'').trim().toLowerCase();
-   if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))return json({error:'Enter a valid Gmail address'},400);
+   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return json({error:'Enter a valid Gmail address'},400);
    if(!env.OTP_MAILER_URL||!env.OTP_MAILER_SECRET)return json({error:'OTP service is not configured yet'},503);
    const u=await env.DB.prepare("SELECT id FROM users WHERE lower(email)=? AND status='active'").bind(email).first();
    if(!u)return json({ok:true,message:'If this email is registered, an OTP will be sent.'});
@@ -34,7 +34,7 @@ export async function onRequest({request,env}){
   }
   if(path==='verify-otp'&&method==='POST'){
    const b=await body(request),email=String(b.email||'').trim().toLowerCase(),otp=String(b.otp||'');
-   if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||!/^\\d{6}$/.test(otp))return json({error:'Enter email and 6-digit OTP'},400);
+   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!/^\d{6}$/.test(otp))return json({error:'Enter email and 6-digit OTP'},400);
    const row=await env.DB.prepare("SELECT o.*,u.login_id,u.name,u.role,u.status,u.must_change_password FROM login_otps o JOIN users u ON u.id=o.user_id WHERE o.email=?").bind(email).first();
    if(!row||row.status!=='active'||row.expires_at<Date.now()||row.attempts>=5)return json({error:'OTP is invalid or expired'},401);
    const digest=await crypto.subtle.digest('SHA-256',enc.encode(email+':'+otp+':'+env.OTP_MAILER_SECRET));
@@ -68,7 +68,7 @@ export async function onRequest({request,env}){
    if(!admin)return json({error:'Forbidden'},403);const r=await env.DB.prepare("SELECT id,name,login_id,mobile,status,created_at FROM users WHERE role='seller' ORDER BY created_at DESC").all();return json({sellers:r.results});
   }
   if(path==='sellers'&&method==='POST'){
-   if(!admin)return json({error:'Forbidden'},403);const b=await body(request);const email=String(b.email||'').trim().toLowerCase();if(!b.name||!b.loginId||!/^\\S+@\\S+\\.\\S+$/.test(email))return json({error:'Name, Login ID and valid seller email are required'},400);
+   if(!admin)return json({error:'Forbidden'},403);const b=await body(request);const email=String(b.email||'').trim().toLowerCase();if(!b.name||!b.loginId||!/^\S+@\S+\.\S+$/.test(email))return json({error:'Name, Login ID and valid seller email are required'},400);
    const uid=id(),salt=crypto.getRandomValues(new Uint8Array(16)),randomPassword=b64u(crypto.getRandomValues(new Uint8Array(32)))+'Aa1!',ph=await hashPassword(randomPassword,salt);
    try{await env.DB.prepare("INSERT INTO users(id,login_id,name,mobile,email,password_hash,role,status,must_change_password) VALUES(?,?,?,?,?,?, 'seller','active',0)").bind(uid,String(b.loginId).trim(),String(b.name).trim(),String(b.mobile||''),email,ph).run();}catch{return json({error:'Login ID or email already exists, or seller could not be created'},409);}return json({ok:true,id:uid});
   }
