@@ -67,15 +67,17 @@ export async function onRequest({request,env}){
   if(path==='dashboard'&&method==='GET'){
    if(admin){const [a,u,p,v]=await Promise.all([env.DB.prepare('SELECT COUNT(*) n FROM assignments').first(),env.DB.prepare("SELECT COUNT(DISTINCT assignment_id) n FROM payments WHERE status='approved'").first(),env.DB.prepare("SELECT COUNT(*) n FROM payments WHERE status='pending'").first(),env.DB.prepare("SELECT COUNT(*) n FROM payments WHERE status='approved'").first()]);return json({assigned:a.n,unlocked:u.n,pending:p.n,approved:v.n});}
    const now=new Date().toISOString();
-   const [a,p,v,sum,sub]=await Promise.all([
+   const [a,p,v,sum,sub,converted,followUps]=await Promise.all([
     env.DB.prepare('SELECT COUNT(*) n FROM assignments WHERE seller_id=?').bind(user.id).first(),
     env.DB.prepare("SELECT COUNT(*) n FROM subscription_payments WHERE seller_id=? AND status='pending'").bind(user.id).first(),
     env.DB.prepare("SELECT COUNT(*) n FROM subscription_payments WHERE seller_id=? AND status='approved'").bind(user.id).first(),
     env.DB.prepare("SELECT COALESCE(SUM(amount_paise),0) n FROM subscription_payments WHERE seller_id=? AND status='approved'").bind(user.id).first(),
-    env.DB.prepare("SELECT * FROM seller_subscriptions WHERE seller_id=? AND status='active' AND start_at<=? AND end_at>? ORDER BY end_at DESC LIMIT 1").bind(user.id,now,now).first()
+    env.DB.prepare("SELECT * FROM seller_subscriptions WHERE seller_id=? AND status='active' AND start_at<=? AND end_at>? ORDER BY end_at DESC LIMIT 1").bind(user.id,now,now).first(),
+    env.DB.prepare("SELECT COUNT(*) n FROM assignments WHERE seller_id=? AND seller_status='converted'").bind(user.id).first(),
+    env.DB.prepare("SELECT COUNT(*) n FROM assignments WHERE seller_id=? AND seller_status='follow-up'").bind(user.id).first()
    ]);
    const unlocked=sub?await env.DB.prepare("SELECT COUNT(*) n FROM assignments WHERE seller_id=? AND datetime(assigned_at)>=datetime(?) AND datetime(assigned_at)<datetime(?)").bind(user.id,sub.start_at,sub.end_at).first():{n:0};
-   return json({assigned:a.n,unlocked:unlocked.n,pending:p.n,approved:v.n,paidTotal:sum.n,subscription:sub,remainingDays:sub?Math.max(0,Math.ceil((new Date(sub.end_at)-Date.now())/86400000)):0});
+   return json({assigned:a.n,unlocked:unlocked.n,pending:p.n,approved:v.n,paidTotal:sum.n,subscription:sub,converted:converted.n,followUps:followUps.n,remainingDays:sub?Math.max(0,Math.ceil((new Date(sub.end_at)-Date.now())/86400000)):0});
   }
   if(path==='seller-plans'&&method==='GET'){
    if(admin){const r=await env.DB.prepare("SELECT u.id seller_id,u.name,u.login_id,COALESCE(p.billing_cycle,'monthly') billing_cycle,COALESCE(p.price_paise,0) price_paise,COALESCE(p.lead_limit,0) lead_limit,COALESCE(p.custom_days,0) custom_days FROM users u LEFT JOIN seller_plans p ON p.seller_id=u.id WHERE u.role='seller' ORDER BY u.name").all();return json({plans:r.results});}
