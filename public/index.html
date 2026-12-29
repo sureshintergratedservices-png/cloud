@@ -60,7 +60,9 @@
       if (!response.ok) throw new Error(data.error || ((verify ? 'Verification' : 'OTP request') + ' failed (' + response.status + ')'));
       if (verify) {
         status.textContent = 'Login successful. Opening dashboard...';
-        window.location.reload();
+        me = data;
+        showApp();
+        await loadDashboard();
       } else {
         status.textContent = data.message || 'OTP request processed. Gmail inbox aur Spam check karo.';
       }
