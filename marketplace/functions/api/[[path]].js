@@ -218,6 +218,20 @@ export async function onRequest({ request, env }) {
       await env.DB.batch([env.DB.prepare("UPDATE stores SET status=? WHERE id=?").bind(status,id),env.DB.prepare("UPDATE users SET status=? WHERE id=?").bind(status==="active"?"active":status==="suspended"?"suspended":"pending",store.owner_id)]);
       return json({ok:true});
     }
+    if (path === "/api/admin/products" && request.method === "POST") {
+      const admin=await requireRole(request,env,["admin"]),b=await request.json();
+      const name=String(b.name||"").trim(),description=String(b.description||"").trim().slice(0,1000),category=String(b.category||"").trim();
+      const price=Math.round(Number(b.price)*100),mrp=b.mrp===""||b.mrp==null?null:Math.round(Number(b.mrp)*100),stock=Math.floor(Number(b.stock));
+      const image=String(b.image_url||"").trim().slice(0,1000);
+      if(name.length<2||name.length>120||!Number.isFinite(price)||price<=0||!Number.isInteger(stock)||stock<0||(mrp!==null&&(!Number.isFinite(mrp)||mrp<price)))return fail("Enter product name, valid price, stock and an MRP equal to or above the selling price.");
+      if(image&&!/^https:\/\//i.test(image))return fail("Product image must use a secure HTTPS image URL.");
+      const cat=category?await env.DB.prepare("SELECT id FROM categories WHERE id=? OR name=?").bind(category,category).first():null;
+      let store=await env.DB.prepare("SELECT id FROM stores WHERE owner_id=? AND slug='sis-official-store'").bind(admin.id).first();
+      if(!store){const id=crypto.randomUUID();await env.DB.prepare("INSERT INTO stores(id,owner_id,name,slug,description,status,commission_bps) VALUES(?,?,'SIS Official Store','sis-official-store','Products listed directly by SIS Admin','active',0)").bind(id,admin.id).run();store={id};}
+      const id=crypto.randomUUID();
+      await env.DB.prepare("INSERT INTO products(id,store_id,category_id,name,description,price_paise,mrp_paise,stock,image_url,status) VALUES(?,?,?,?,?,?,?,?,?,'active')").bind(id,store.id,cat?.id||null,name,description,price,mrp,stock,image||null).run();
+      return json({ok:true,id,message:"Product published from SIS Official Store."},201);
+    }
     if (path === "/api/admin/products" && request.method === "GET") {
       await requireRole(request,env,["admin"]);const rows=await env.DB.prepare("SELECT p.id,p.name,p.price_paise,p.stock,p.status,s.name AS store_name FROM products p JOIN stores s ON s.id=p.store_id ORDER BY p.created_at DESC LIMIT 200").all();return json({products:rows.results||[]});
     }
