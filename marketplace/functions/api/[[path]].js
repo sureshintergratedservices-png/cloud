@@ -184,8 +184,33 @@ export async function onRequest({ request, env }) {
     }
     if (path === "/api/seller/orders" && request.method === "GET") {
       const u=await requireRole(request,env,["seller"]);
-      const rows=await env.DB.prepare("SELECT o.order_number,o.status,o.total_paise,o.created_at,oi.quantity,oi.unit_price_paise,p.name AS product_name FROM order_items oi JOIN orders o ON o.id=oi.order_id JOIN products p ON p.id=oi.product_id WHERE oi.store_id=? ORDER BY o.created_at DESC LIMIT 100").bind(u.store_id).all();
+      if(!u.store_id)return fail("Seller store was not found.",404);
+      const rows=await env.DB.prepare("SELECT o.id AS order_id,o.order_number,o.status AS order_status,o.total_paise,o.created_at,oi.status AS item_status,oi.quantity,oi.unit_price_paise,(oi.quantity*oi.unit_price_paise) AS line_total_paise,p.name AS product_name,cu.name AS customer_name FROM order_items oi JOIN orders o ON o.id=oi.order_id JOIN products p ON p.id=oi.product_id JOIN users cu ON cu.id=o.customer_id WHERE oi.store_id=? ORDER BY o.created_at DESC LIMIT 150").bind(u.store_id).all();
       return json({orders:rows.results||[]});
+    }
+    if (path.startsWith("/api/seller/orders/") && request.method === "PATCH") {
+      const u=await requireRole(request,env,["seller"]);
+      if(u.status!=="active"||u.store_status!=="active")return fail("Your seller/store account must be approved before processing orders.",403);
+      const orderId=decodeURIComponent(path.split("/").pop()),b=await request.json(),status=String(b.status||"");
+      if(!["confirmed","packed","rejected"].includes(status))return fail("Choose Accept, Mark packed or Reject.");
+      const item=await env.DB.prepare("SELECT id FROM order_items WHERE order_id=? AND store_id=? LIMIT 1").bind(orderId,u.store_id).first();
+      if(!item)return fail("This order does not belong to your store.",404);
+      if(status==="confirmed"){
+        const r=await env.DB.prepare("UPDATE order_items SET status='confirmed' WHERE order_id=? AND store_id=? AND status='placed'").bind(orderId,u.store_id).run();
+        if(!r.meta?.changes)return fail("This order is no longer waiting for acceptance.",409);
+        await env.DB.prepare("UPDATE orders SET status='confirmed' WHERE id=? AND status='placed'").bind(orderId).run();
+      }else if(status==="packed"){
+        const r=await env.DB.prepare("UPDATE order_items SET status='packed' WHERE order_id=? AND store_id=? AND status='confirmed'").bind(orderId,u.store_id).run();
+        if(!r.meta?.changes)return fail("Accept the order before marking it packed.",409);
+        const pending=await env.DB.prepare("SELECT COUNT(*) AS n FROM order_items WHERE order_id=? AND status NOT IN ('packed','cancelled')").bind(orderId).first();
+        if(Number(pending?.n||0)===0)await env.DB.prepare("UPDATE orders SET status='packed' WHERE id=? AND status IN ('placed','confirmed')").bind(orderId).run();
+      }else{
+        const r=await env.DB.prepare("UPDATE order_items SET status='cancelled' WHERE order_id=? AND store_id=? AND status IN ('placed','confirmed')").bind(orderId,u.store_id).run();
+        if(!r.meta?.changes)return fail("This order can no longer be rejected.",409);
+        const remaining=await env.DB.prepare("SELECT COUNT(*) AS n FROM order_items WHERE order_id=? AND status!='cancelled'").bind(orderId).first();
+        if(Number(remaining?.n||0)===0)await env.DB.prepare("UPDATE orders SET status='cancelled' WHERE id=? AND status NOT IN ('shipped','delivered')").bind(orderId).run();
+      }
+      return json({ok:true,message:status==="confirmed"?"Order accepted.":status==="packed"?"Order marked packed.":"Order rejected."});
     }
     if (path === "/api/orders" && request.method === "POST") {
       const u=await requireRole(request,env,["customer"]),b=await request.json(),items=Array.isArray(b.items)?b.items:[];
