@@ -240,7 +240,11 @@ export async function onRequest({ request, env }) {
       await requireRole(request,env,["admin"]);const rows=await env.DB.prepare("SELECT p.id,p.name,p.price_paise,p.stock,p.status,s.name AS store_name FROM products p JOIN stores s ON s.id=p.store_id ORDER BY p.created_at DESC LIMIT 200").all();return json({products:rows.results||[]});
     }
     if (path.startsWith("/api/admin/products/") && request.method === "PATCH") {
-      await requireRole(request,env,["admin"]);const id=path.split("/").pop(),b=await request.json(),status=String(b.status||"");if(!["active","rejected","archived"].includes(status))return fail("Invalid product status.");await env.DB.prepare("UPDATE products SET status=? WHERE id=?").bind(status,id).run();return json({ok:true});
+      await requireRole(request,env,["admin"]);const id=path.split("/").pop(),b=await request.json();
+      if(b.status!==undefined){const status=String(b.status||"");if(!["active","rejected","archived"].includes(status))return fail("Invalid product status.");const r=await env.DB.prepare("UPDATE products SET status=? WHERE id=?").bind(status,id).run();if(!r.meta?.changes)return fail("Product not found.",404);return json({ok:true});}
+      const price=Math.round(Number(b.price)*100),mrp=b.mrp===""||b.mrp==null?null:Math.round(Number(b.mrp)*100),stock=Math.floor(Number(b.stock));
+      if(!Number.isFinite(price)||price<=0||!Number.isInteger(stock)||stock<0||(mrp!==null&&(!Number.isFinite(mrp)||mrp<price)))return fail("Enter a valid selling price, MRP and stock quantity.");
+      const r=await env.DB.prepare("UPDATE products SET price_paise=?,mrp_paise=?,stock=? WHERE id=?").bind(price,mrp,stock,id).run();if(!r.meta?.changes)return fail("Product not found.",404);return json({ok:true,message:"Product price and stock updated."});
     }
     if (path === "/api/admin/orders" && request.method === "GET") {
       await requireRole(request,env,["admin"]);const rows=await env.DB.prepare("SELECT o.id,o.order_number,o.status,o.total_paise,o.payment_status,o.created_at,u.name AS customer_name,u.phone FROM orders o JOIN users u ON u.id=o.customer_id ORDER BY o.created_at DESC LIMIT 200").all();return json({orders:rows.results||[]});
