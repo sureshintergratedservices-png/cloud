@@ -1,0 +1,14 @@
+const CACHE='sis-market-shell-v1';
+const CORE=['/','/index.html','/delivery.html','/admin-login.html','/manifest.webmanifest','/sis-icon.svg'];
+self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(CORE)).then(()=>self.skipWaiting()))});
+self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
+self.addEventListener('fetch',event=>{
+ const req=event.request,url=new URL(req.url);
+ if(req.method!=='GET'||url.origin!==self.location.origin)return;
+ if(url.pathname.startsWith('/api/')){event.respondWith(fetch(req));return}
+ if(req.mode==='navigate'){
+  event.respondWith(fetch(req).then(res=>{if(res.ok){const copy=res.clone();caches.open(CACHE).then(c=>c.put(req,copy))}return res}).catch(async()=> (await caches.match(req))||(await caches.match('/index.html'))||new Response('SIS Marketplace is offline. Please reconnect and retry.',{status:503,headers:{'Content-Type':'text/plain'}})));
+  return;
+ }
+ if(CORE.includes(url.pathname)){event.respondWith(caches.match(req).then(cached=>cached||fetch(req)));return}
+});

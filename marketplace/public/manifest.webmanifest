@@ -1,0 +1,19 @@
+{
+  "name": "SIS Quick Market",
+  "short_name": "SIS Market",
+  "description": "Shop local stores and everyday essentials with SIS Marketplace.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#5b24c8",
+  "icons": [
+    {
+      "src": "/sis-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
