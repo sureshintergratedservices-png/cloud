@@ -156,7 +156,7 @@ export async function onRequest({request,env}){
   }
   if(path==='seller-controls'&&method==='GET'){
    if(!admin)return json({error:'Forbidden'},403);
-   const r=await env.DB.prepare("SELECT u.id seller_id,u.name,u.login_id,u.mobile,u.email,u.status,u.created_at,COALESCE(c.daily_limit,30) daily_limit,COALESCE(c.admin_approved,0) admin_approved,COALESCE(c.paused,0) paused,COALESCE(c.due_amount_paise,0) due_amount_paise,COALESCE(c.notification,'') notification,(SELECT COUNT(*) FROM assignments a WHERE a.seller_id=u.id) assigned_count,(SELECT COALESCE(SUM(amount_paise),0) FROM subscription_payments p WHERE p.seller_id=u.id AND p.status='approved') paid_total,(SELECT COALESCE(SUM(amount_paise),0) FROM subscription_payments p WHERE p.seller_id=u.id AND p.status='pending') pending_total,(SELECT end_at FROM seller_subscriptions x WHERE x.seller_id=u.id AND x.status='active' ORDER BY end_at DESC LIMIT 1) subscription_end FROM users u LEFT JOIN seller_controls c ON c.seller_id=u.id WHERE u.role='seller' ORDER BY u.created_at DESC").all();
+   const r=await env.DB.prepare("SELECT u.id seller_id,u.name,u.login_id,u.mobile,u.email,u.status,u.created_at,COALESCE(c.daily_limit,30) daily_limit,COALESCE(c.admin_approved,0) admin_approved,COALESCE(c.paused,0) paused,COALESCE(c.due_amount_paise,0) due_amount_paise,COALESCE(c.notification,'') notification,COALESCE(c.released_count,0) released_count,c.last_release_date,(SELECT COUNT(*) FROM assignments a WHERE a.seller_id=u.id) assigned_count,(SELECT COALESCE(SUM(amount_paise),0) FROM subscription_payments p WHERE p.seller_id=u.id AND p.status='approved') paid_total,(SELECT COALESCE(SUM(amount_paise),0) FROM subscription_payments p WHERE p.seller_id=u.id AND p.status='pending') pending_total,(SELECT end_at FROM seller_subscriptions x WHERE x.seller_id=u.id AND x.status='active' ORDER BY end_at DESC LIMIT 1) subscription_end FROM users u LEFT JOIN seller_controls c ON c.seller_id=u.id WHERE u.role='seller' ORDER BY u.created_at DESC").all();
    return json({sellers:r.results});
   }
   if(path==='seller-controls'&&method==='POST'){
@@ -202,14 +202,20 @@ export async function onRequest({request,env}){
   }
   if(path==='leads'&&method==='GET'){
    if(admin){const r=await env.DB.prepare("SELECT l.id,l.serial_no,l.customer_name,l.mobile,l.state,l.city,l.category,l.machine_type,l.requirement,l.budget,l.lead_date,l.price_paise,l.created_at,COUNT(a.id) assigned_count,GROUP_CONCAT(DISTINCT u.name || ' (' || u.login_id || ')') assigned_sellers FROM leads l LEFT JOIN assignments a ON a.lead_id=l.id LEFT JOIN users u ON u.id=a.seller_id GROUP BY l.id ORDER BY l.created_at DESC LIMIT 500").all();return json({leads:r.results});}
-   const now=new Date().toISOString(),control=await env.DB.prepare("SELECT * FROM seller_controls WHERE seller_id=?").bind(user.id).first();
+   const now=new Date().toISOString(),today=now.slice(0,10),control=await env.DB.prepare("SELECT * FROM seller_controls WHERE seller_id=?").bind(user.id).first();
    const active=await env.DB.prepare("SELECT * FROM seller_subscriptions WHERE seller_id=? AND status='active' AND start_at<=? AND end_at>? ORDER BY end_at DESC LIMIT 1").bind(user.id,now,now).first();
-   if(!control||!control.admin_approved||control.paused)return json({leads:[],subscription:active,accessMessage:control?.notification||'Your account is awaiting SIS Admin approval. Please contact SIS.'});
-   if(!active)return json({leads:[],subscription:null,accessMessage:'Payment due. Your new leads are paused until SIS Admin confirms your payment.'});
-   const daily=Math.max(0,Number(control.daily_limit||0)),elapsed=Math.max(0,Math.floor((Date.now()-new Date(active.start_at).getTime())/86400000)),visible=daily*(elapsed+1);
-   if(!daily)return json({leads:[],subscription:active,accessMessage:'Your daily lead limit is currently 0. Please contact SIS Admin.'});
-   const r=await env.DB.prepare("SELECT * FROM (SELECT a.id assignment_id,l.serial_no,l.category,l.city,l.state,l.requirement,l.price_paise,l.created_at,a.assigned_at,l.customer_name,l.mobile,l.budget,l.machine_type,l.lead_date,l.notes,a.seller_status,a.seller_notes,a.follow_up_at,1 unlocked,ROW_NUMBER() OVER(ORDER BY a.assigned_at ASC,a.id ASC) rn FROM assignments a JOIN leads l ON l.id=a.lead_id WHERE a.seller_id=? AND l.status='active') WHERE rn<=? ORDER BY assigned_at DESC").bind(user.id,visible).all();
-   return json({leads:r.results,subscription:active,dailyLimit:daily,accessMessage:''});
+   let released=Number(control?.released_count||0),accessMessage='';
+   const daily=Math.max(0,Number(control?.daily_limit||0)),canRelease=!!(control&&active&&control.admin_approved&&!control.paused&&Number(control.due_amount_paise||0)===0&&daily>0);
+   if(canRelease&&control.last_release_date!==today){
+    released+=daily;
+    await env.DB.prepare("UPDATE seller_controls SET released_count=?,last_release_date=?,updated_at=CURRENT_TIMESTAMP WHERE seller_id=?").bind(released,today,user.id).run();
+   }
+   if(!control||!control.admin_approved)accessMessage=control?.notification||'Your account is awaiting SIS Admin approval. Please contact SIS.';
+   else if(control.paused)accessMessage=control.notification||'Your account is paused by SIS Admin. Please contact SIS.';
+   else if(Number(control.due_amount_paise||0)>0||!active)accessMessage=control.notification||'Payment due. Your new leads are paused until SIS Admin confirms your payment.';
+   else if(!daily)accessMessage='Your daily lead limit is 0. Please contact SIS Admin.';
+   const r=await env.DB.prepare("SELECT * FROM (SELECT a.id assignment_id,l.serial_no,l.category,l.city,l.state,l.requirement,l.price_paise,l.created_at,a.assigned_at,l.customer_name,l.mobile,l.budget,l.machine_type,l.lead_date,l.notes,a.seller_status,a.seller_notes,a.follow_up_at,1 unlocked,ROW_NUMBER() OVER(ORDER BY a.assigned_at ASC,a.id ASC) rn FROM assignments a JOIN leads l ON l.id=a.lead_id WHERE a.seller_id=? AND l.status='active') WHERE rn<=? ORDER BY assigned_at DESC").bind(user.id,released).all();
+   return json({leads:r.results,subscription:active,dailyLimit:daily,releasedCount:released,accessMessage});
   }
   if(path==='lead-update'&&method==='POST'){
    if(user.role!=='seller')return json({error:'Only sellers can update their lead follow-up'},403);
