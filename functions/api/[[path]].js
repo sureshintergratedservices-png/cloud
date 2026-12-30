@@ -233,7 +233,7 @@ export async function onRequest({request,env}){
    await env.DB.prepare("INSERT INTO payments(id,assignment_id,seller_id,amount_paise,utr,status) VALUES(?,?,?,?,?,'pending')").bind(id(),a.id,user.id,a.price_paise,String(b.utr).trim()).run();return json({ok:true});
   }
   if(path==='payments'&&method==='GET'){
-   if(admin){const r=await env.DB.prepare('SELECT p.id,p.amount_paise,p.utr,p.status,p.admin_note,p.created_at,u.name seller_name,l.category,l.city FROM payments p JOIN users u ON u.id=p.seller_id JOIN assignments a ON a.id=p.assignment_id JOIN leads l ON l.id=a.lead_id ORDER BY p.created_at DESC LIMIT 500').all();return json({payments:r.results});}
+   if(admin){const r=await env.DB.prepare('SELECT p.id,p.seller_id,p.amount_paise,p.utr,p.status,p.admin_note,p.created_at,u.name seller_name,l.category,l.city FROM payments p JOIN users u ON u.id=p.seller_id JOIN assignments a ON a.id=p.assignment_id JOIN leads l ON l.id=a.lead_id ORDER BY p.created_at DESC LIMIT 500').all();return json({payments:r.results});}
    const r=await env.DB.prepare('SELECT id,amount_paise,utr,status,admin_note,created_at FROM payments WHERE seller_id=? ORDER BY created_at DESC LIMIT 300').bind(user.id).all();return json({payments:r.results});
   }
   if(path==='payment-review'&&method==='POST'){
