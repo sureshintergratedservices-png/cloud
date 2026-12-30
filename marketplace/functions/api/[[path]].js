@@ -186,6 +186,8 @@ export async function onRequest({ request, env }) {
       const u=await requireRole(request,env,["customer"]),b=await request.json();
       const label=String(b.label||"Home").trim().slice(0,30),name=String(b.recipient_name||"").trim().slice(0,100),phone=String(b.phone||"").replace(/\D/g,""),address=String(b.address||"").trim().slice(0,500);
       if(name.length<2||phone.length!==10||address.length<8)return fail("Enter recipient name, valid 10-digit phone and complete address.");
+      const existing=await env.DB.prepare("SELECT id FROM customer_addresses WHERE customer_id=? AND phone=? AND address=? LIMIT 1").bind(u.id,phone,address).first();
+      if(existing){if(b.is_default)await env.DB.batch([env.DB.prepare("UPDATE customer_addresses SET is_default=0 WHERE customer_id=?").bind(u.id),env.DB.prepare("UPDATE customer_addresses SET is_default=1 WHERE id=? AND customer_id=?").bind(existing.id,u.id)]);return json({ok:true,id:existing.id,existing:true});}
       const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM customer_addresses WHERE customer_id=?").bind(u.id).first();
       if(Number(count?.n||0)>=10)return fail("You can save up to 10 delivery addresses.");
       const id=crypto.randomUUID(),makeDefault=!!b.is_default||Number(count?.n||0)===0;
