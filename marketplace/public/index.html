@@ -26,6 +26,21 @@
 <div class="overlay" id="partnerOverlay" onclick="if(event.target===this)closeOverlay('partnerOverlay')"><div class="panel wide"><div class="panel-head"><div><h2>SIS Partner Centre</h2><div class="muted">Dedicated seller and administrator workspaces</div></div><button class="x" onclick="closeOverlay('partnerOverlay')">✕</button></div><div class="tabs"><button class="tab active" onclick="showPartner('seller',this)">Seller dashboard</button><button class="tab" onclick="showPartner('admin',this)">Admin dashboard</button></div><div id="partnerContent"></div><p class="muted" style="margin-top:12px">Secure SIS partner access. Seller applications require SIS Admin approval.</p></div></div>
 <script>
 let products=[];
+const DEMO_PRODUCTS=[
+{id:'demo-grocery-atta',n:'Aashirvaad Shudh Chakki Atta',w:'5 kg · Demo item',stock:20,c:'Grocery',p:249,m:290,e:'🌾',s:'SIS Demo Store',img:'https://images.unsplash.com/photo-1574323347407-f5e1ad6d020b?w=500&auto=format&fit=crop&q=80',demo:true},
+{id:'demo-fruit-apple',n:'Fresh Kashmiri Apples',w:'1 kg · Demo item',stock:20,c:'Fruits',p:149,m:199,e:'🍎',s:'SIS Demo Store',img:'https://images.unsplash.com/photo-1560806887-1e4cd0b6cbd6?w=500&auto=format&fit=crop&q=80',demo:true},
+{id:'demo-veg-tomato',n:'Fresh Red Tomatoes',w:'1 kg · Demo item',stock:20,c:'Vegetables',p:32,m:45,e:'🍅',s:'SIS Demo Store',img:'https://images.unsplash.com/photo-1546094096-0df4bcaaa337?w=500&auto=format&fit=crop&q=80',demo:true},
+{id:'demo-dairy-milk',n:'Amul Taaza Milk',w:'1 L · Demo item',stock:20,c:'Dairy',p:58,m:66,e:'🥛',s:'SIS Demo Store',img:'https://images.unsplash.com/photo-1563636619-e9143da7973b?w=500&auto=format&fit=crop&q=80',demo:true},
+{id:'demo-snack-biscuit',n:'Chocolate Cream Biscuits',w:'120 g · Demo item',stock:20,c:'Snacks',p:30,m:40,e:'🍪',s:'SIS Demo Store',img:'https://images.unsplash.com/photo-1558961363-fa8fdf82db35?w=500&auto=format&fit=crop&q=80',demo:true},
+{id:'demo-drink-juice',n:'Mixed Fruit Juice',w:'1 L · Demo item',stock:20,c:'Beverages',p:99,m:120,e:'🧃',s:'SIS Demo Store',img:'https://images.unsplash.com/photo-1600271886742-f049cd451bba?w=500&auto=format&fit=crop&q=80',demo:true},
+{id:'demo-electronics-earbuds',n:'Wireless Bluetooth Earbuds',w:'1 pair · Demo item',stock:10,c:'Electronics',p:699,m:1299,e:'🎧',s:'SIS Demo Store',img:'https://images.unsplash.com/photo-1606220945770-b5b6c2c55bf1?w=500&auto=format&fit=crop&q=80',demo:true},
+{id:'demo-fashion-shirt',n:'Classic Cotton T-Shirt',w:'1 piece · Demo item',stock:15,c:'Fashion',p:299,m:499,e:'👕',s:'SIS Demo Store',img:'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=500&auto=format&fit=crop&q=80',demo:true},
+{id:'demo-home-bottle',n:'Stainless Steel Water Bottle',w:'750 ml · Demo item',stock:15,c:'Home',p:249,m:399,e:'🏡',s:'SIS Demo Store',img:'https://images.unsplash.com/photo-1602143407151-7111542de6e8?w=500&auto=format&fit=crop&q=80',demo:true},
+{id:'demo-beauty-facewash',n:'Daily Gentle Face Wash',w:'100 ml · Demo item',stock:15,c:'Beauty',p:149,m:199,e:'🧴',s:'SIS Demo Store',img:'https://images.unsplash.com/photo-1556228720-195a672e8a03?w=500&auto=format&fit=crop&q=80',demo:true},
+{id:'demo-sports-ball',n:'Football Training Ball',w:'Size 5 · Demo item',stock:10,c:'Sports',p:399,m:599,e:'⚽',s:'SIS Demo Store',img:'https://images.unsplash.com/photo-1614632537423-1e6c2e7e0c5b?w=500&auto=format&fit=crop&q=80',demo:true},
+{id:'demo-toys-teddy',n:'Soft Teddy Bear',w:'1 piece · Demo item',stock:10,c:'Toys',p:299,m:449,e:'🧸',s:'SIS Demo Store',img:'https://images.unsplash.com/photo-1559454403-b8fb88521f11?w=500&auto=format&fit=crop&q=80',demo:true},
+{id:'demo-household-cleaner',n:'Multipurpose Floor Cleaner',w:'1 L · Demo item',stock:15,c:'Household',p:99,m:135,e:'🧽',s:'SIS Demo Store',img:'https://images.unsplash.com/photo-1585421514738-01798e348b17?w=500&auto=format&fit=crop&q=80',demo:true}
+];
 let cats=[['All','✨'],['Grocery','🌾'],['Fruits','🍎'],['Vegetables','🥦'],['Dairy','🥛'],['Snacks','🍪'],['Beverages','🧃'],['Electronics','🎧'],['Fashion','👕'],['Home','🏡'],['Beauty','🧴'],['Sports','⚽'],['Toys','🧸'],['Household','🧽']];
 let cat='All',q='',cart=JSON.parse(localStorage.getItem('sis_cart')||'{}'),locationName=localStorage.getItem('sis_location')||'Select location';
 const money=n=>'₹'+Number(n).toLocaleString('en-IN');
@@ -42,7 +57,7 @@ function saveCart(){localStorage.setItem('sis_cart',JSON.stringify(cart))}
 function renderCart(){document.getElementById('count').textContent=cartCount();document.getElementById('mobileTotal').textContent=money(cartTotal());let rows=products.filter(x=>cart[x.id]);document.getElementById('cartLines').innerHTML=rows.length?rows.map(x=>'<div class="cart-line"><img src="'+x.img+'"><div style="flex:1"><b style="font-size:12px">'+x.n+'</b><div class="muted">'+x.w+' · '+money(x.p)+'</div><div class="qty"><button onclick="changeQty('+x.id+',-1)">−</button>'+cart[x.id]+'<button onclick="changeQty('+x.id+',1)">+</button><b style="margin-left:auto">'+money(x.p*cart[x.id])+'</b></div></div></div>').join(''):'<div class="empty">Your cart is empty. Explore products to add items.</div>';document.getElementById('cartSummary').innerHTML=rows.length?'<div class="summary"><div class="sumrow"><span>Item total</span><b>'+money(cartTotal())+'</b></div><div class="sumrow"><span>Delivery fee</span><span>Calculated by delivery partner</span></div><div class="sumrow grand"><span>Subtotal</span><span>'+money(cartTotal())+'</span></div></div>':''}
 function openCart(){document.getElementById('cartOverlay').classList.add('show');renderCart()}
 function closeOverlay(id){document.getElementById(id).classList.remove('show')}
-function startCheckout(){if(!cartCount()){document.getElementById('cartMsg').textContent='Your cart is empty.';return}closeOverlay('cartOverlay');document.getElementById('checkoutOverlay').classList.add('show')}
+function startCheckout(){if(products.some(x=>x.demo&&cart[x.id])){document.getElementById('cartMsg').textContent='Demo products are for display only. Live seller products will be available for checkout after SIS stores add stock.';return}if(!cartCount()){document.getElementById('cartMsg').textContent='Your cart is empty.';return}closeOverlay('cartOverlay');document.getElementById('checkoutOverlay').classList.add('show')}
 async function placeDemoOrder(){
  if(document.querySelector("input[name=pay]:checked")?.value!=="cod"){document.getElementById("checkoutMsg").textContent="Online payment is not enabled yet. Please select Cash on Delivery.";return}
  if(!products.length){document.getElementById('checkoutMsg').textContent='No approved live products are available yet. Please check back after a SIS seller publishes products.';return}
@@ -63,7 +78,15 @@ function openLocation(){document.getElementById('locationOverlay').classList.add
 
 function saveLocation(){const v=document.getElementById('locationInput').value.trim();if(!v)return;locationName=v;localStorage.setItem('sis_location',v);document.getElementById('placeLabel').textContent='📍 '+v+'⌄';closeOverlay('locationOverlay')}
 async function loadLiveProducts(){
- try{const r=await fetch('/api/products');const d=await r.json();if(d.products&&d.products.length){products=d.products.map(x=>({id:x.id,n:x.name,w:'In stock: '+x.stock,stock:Number(x.stock||0),c:x.category||'Other',p:x.price_paise/100,m:(x.mrp_paise||x.price_paise)/100,e:'🛍️',s:x.seller,img:x.image_url||''}));for(const id of Object.keys(cart)){const p=products.find(x=>String(x.id)===String(id));if(!p||p.stock<=0)delete cart[id];else if(cart[id]>p.stock)cart[id]=p.stock}saveCart();renderCats();renderFilters();renderProducts();renderCart();document.getElementById('resultCount').textContent=d.products.length+' live products from SIS sellers'}else{products=[];cart={};saveCart();renderProducts();renderCart();document.getElementById('resultCount').textContent='No approved products yet. Seller listings will appear here.'}}catch(e){document.getElementById('resultCount').textContent='Could not load live catalogue'}}
+ try{
+ const r=await fetch('/api/products'),d=await r.json();
+ if(d.products&&d.products.length){products=d.products.map(x=>({id:x.id,n:x.name,w:'In stock: '+x.stock,stock:Number(x.stock||0),c:x.category||'Other',p:x.price_paise/100,m:(x.mrp_paise||x.price_paise)/100,e:'🛍️',s:x.seller,img:x.image_url||'',demo:false}));}
+ else{products=DEMO_PRODUCTS.slice();document.getElementById('resultCount').textContent='Demo catalogue · Sample prices and stock only';}
+ for(const id of Object.keys(cart)){const p=products.find(x=>String(x.id)===String(id));if(!p||p.stock<=0)delete cart[id];else if(cart[id]>p.stock)cart[id]=p.stock}
+ saveCart();renderCats();renderFilters();renderProducts();renderCart();
+ if(d.products&&d.products.length)document.getElementById('resultCount').textContent=d.products.length+' live products from SIS sellers';
+ }catch(e){products=DEMO_PRODUCTS.slice();renderCats();renderFilters();renderProducts();renderCart();document.getElementById('resultCount').textContent='Demo catalogue · Sample prices and stock only';}
+}
 async function loadMyOrders(){
  const box=document.getElementById('myOrdersBox'),msg=document.getElementById('accountMsg');box.innerHTML='<div class="dash-card"><p class="muted">Loading your orders…</p></div>';
  try{const me=await apiCall('/me');if(me.user.role!=='customer')throw new Error('Please sign in with your customer account.');const d=await apiCall('/orders');
@@ -81,8 +104,18 @@ async function accountDemo(){
  msg.textContent='Welcome '+p.user.name+'. Signed in successfully.';setTimeout(()=>closeOverlay('accountOverlay'),900)
  }catch(e){msg.textContent=e.message}}
 async function customerRegister(){
- const msg=document.getElementById('accountMsg');try{const body={email:document.getElementById('accountEmail').value.trim(),password:document.getElementById('accountPassword').value,name:document.getElementById('accountName').value.trim(),phone:document.getElementById('accountPhone').value.trim(),role:'customer'};
- const r=await fetch('/api/auth/register',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw new Error(d.error||'Registration failed');msg.textContent=d.message+' Please sign in.'}catch(e){msg.textContent=e.message}}
+ const msg=document.getElementById('accountMsg');try{
+ const body={email:document.getElementById('accountEmail').value.trim(),password:document.getElementById('accountPassword').value,name:document.getElementById('accountName').value.trim(),phone:document.getElementById('accountPhone').value.replace(/\\D/g,''),role:'customer'};
+ if(body.name.length<2)throw new Error('Please enter your full name.');
+ if(!/^\\S+@\\S+\\.\\S+$/.test(body.email))throw new Error('Please enter a valid email address.');
+ if(body.password.length<10)throw new Error('Password must be at least 10 characters.');
+ if(body.phone.length!==10)throw new Error('Please enter a valid 10-digit mobile number.');
+ const r=await fetch('/api/auth/register',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw new Error(d.error||'Registration failed');
+ const lr=await fetch('/api/auth/login',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({email:body.email,password:body.password})});const ld=await lr.json();if(!lr.ok)throw new Error(ld.error||'Account created. Please sign in.');
+ const me=await fetch('/api/me',{credentials:'same-origin'}),md=await me.json();if(!me.ok)throw new Error(md.error||'Account created; please sign in.');
+ msg.textContent='Welcome '+(md.user?.name||body.name)+'! Your SIS customer account is ready and you are signed in.';
+ setTimeout(()=>closeOverlay('accountOverlay'),1200);
+ }catch(e){msg.textContent=e.message}}
 function openPartner(){document.getElementById('partnerOverlay').classList.add('show');showPartner('seller',document.querySelector('#partnerOverlay .tab'))}
 function showPartner(type,btn){
  document.querySelectorAll('#partnerOverlay .tab').forEach(x=>x.classList.remove('active'));if(btn)btn.classList.add('active');
