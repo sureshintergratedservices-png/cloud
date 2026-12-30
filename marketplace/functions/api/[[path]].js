@@ -207,7 +207,7 @@ export async function onRequest({ request, env }) {
       return json({ok:true,order_number:orderNumber,total_paise:subtotal,status:"placed",payment:"cash_on_delivery"},201);
     }
     if (path === "/api/orders" && request.method === "GET") {
-      const u=await requireRole(request,env,["customer"]);const rows=await env.DB.prepare("SELECT o.order_number,o.status,o.total_paise,o.created_at,od.status AS delivery_status,dp.name AS delivery_partner_name,dp.phone AS delivery_partner_phone FROM orders o LEFT JOIN order_deliveries od ON od.order_id=o.id LEFT JOIN delivery_partners dp ON dp.id=od.partner_id WHERE o.customer_id=? ORDER BY o.created_at DESC LIMIT 50").bind(u.id).all();return json({orders:rows.results||[]});
+      const u=await requireRole(request,env,["customer"]);const rows=await env.DB.prepare("SELECT o.order_number,o.status,o.total_paise,o.created_at,od.status AS delivery_status,dp.name AS delivery_partner_name,dp.phone AS delivery_partner_phone,dl.latitude AS delivery_latitude,dl.longitude AS delivery_longitude,dl.updated_at AS location_updated_at FROM orders o LEFT JOIN order_deliveries od ON od.order_id=o.id LEFT JOIN delivery_partners dp ON dp.id=od.partner_id LEFT JOIN delivery_locations dl ON dl.order_id=o.id WHERE o.customer_id=? ORDER BY o.created_at DESC LIMIT 50").bind(u.id).all();return json({orders:rows.results||[]});
     }
     if (path === "/api/admin/overview" && request.method === "GET") {
       await requireRole(request,env,["admin"]);
@@ -339,6 +339,15 @@ export async function onRequest({ request, env }) {
       if(!deliveryUser)return fail("Please sign in as a delivery partner.",401);
       const rows=await env.DB.prepare("SELECT o.id,o.order_number,o.status,o.total_paise,o.address_json,o.created_at,od.status AS delivery_status,od.fee_paise FROM orders o LEFT JOIN order_deliveries od ON od.order_id=o.id WHERE (od.partner_id=? AND od.status NOT IN ('delivered','cancelled')) OR (od.id IS NULL AND o.status IN ('confirmed','packed')) ORDER BY o.created_at ASC LIMIT 100").bind(deliveryUser.id).all();
       return json({orders:rows.results||[]});
+    }
+    if(path==="/api/delivery/location"&&request.method==="POST"){
+      if(!deliveryUser)return fail("Please sign in as a delivery partner.",401);
+      const b=await request.json(),orderId=String(b.order_id||""),lat=Number(b.latitude),lng=Number(b.longitude),accuracy=b.accuracy_m==null?null:Number(b.accuracy_m);
+      if(!orderId||!Number.isFinite(lat)||lat < -90||lat > 90||!Number.isFinite(lng)||lng < -180||lng > 180||(accuracy!==null&&(!Number.isFinite(accuracy)||accuracy<0||accuracy>10000)))return fail("Valid GPS coordinates are required.");
+      const assigned=await env.DB.prepare("SELECT id FROM order_deliveries WHERE order_id=? AND partner_id=? AND status='on_the_way'").bind(orderId,deliveryUser.id).first();
+      if(!assigned)return fail("Live location can only be shared for your active on-the-way delivery.",403);
+      await env.DB.prepare("INSERT INTO delivery_locations(order_id,partner_id,latitude,longitude,accuracy_m,updated_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(order_id) DO UPDATE SET partner_id=excluded.partner_id,latitude=excluded.latitude,longitude=excluded.longitude,accuracy_m=excluded.accuracy_m,updated_at=CURRENT_TIMESTAMP").bind(orderId,deliveryUser.id,lat,lng,accuracy).run();
+      return json({ok:true,updated_at:new Date().toISOString()});
     }
     if(path==="/api/delivery/earnings"&&request.method==="GET"){
       if(!deliveryUser)return fail("Please sign in as a delivery partner.",401);
