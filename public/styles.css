@@ -106,3 +106,12 @@ body.seller-portal{background:#f4f7fb!important;color:#172b42!important}
 .seller-portal .seller-export-actions{display:flex;gap:7px;flex-wrap:wrap}
 .seller-portal .seller-export-actions button{font-size:11px;padding:9px 12px}
 @media(max-width:650px){.seller-portal .seller-lead-edit .form-grid{grid-template-columns:1fr 1fr}.seller-portal .seller-lead-detail{font-size:10px}.seller-portal .seller-lead-row{padding:8px}}
+
+/* Seller requested lead columns and date filtering */
+.seller-portal .seller-lead-line{display:grid;grid-template-columns:70px 105px minmax(130px,1.2fr) minmax(125px,1fr) minmax(100px,.8fr) minmax(100px,.8fr);align-items:center;gap:10px;white-space:normal;overflow:visible}
+.seller-portal .seller-lead-line>*{min-width:0;overflow-wrap:anywhere}
+.seller-portal .lead-date{font-size:11px;color:#657589;font-weight:650}
+.seller-portal .seller-lead-edit{margin-top:4px}
+.seller-portal #seller-leads .form-grid{grid-template-columns:repeat(3,minmax(140px,1fr));align-items:end}
+.seller-portal #seller-payment-option{scroll-margin-top:70px}
+@media(max-width:760px){.seller-portal .seller-lead-line{grid-template-columns:52px 90px minmax(115px,1fr) minmax(110px,1fr) minmax(85px,.8fr) minmax(85px,.8fr);overflow-x:auto}.seller-portal #seller-leads .form-grid{grid-template-columns:1fr 1fr}}
