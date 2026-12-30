@@ -98,7 +98,7 @@ export async function onRequest({ request, env }) {
       const email = "sureshintergratedservices@gmail.com";
       const b = await request.json().catch(() => ({}));
       const otp = String(b.otp || "").trim();
-      if (String(b.email || "").trim().toLowerCase() !== email || !/^\\d{6}$/.test(otp)) return fail("Enter the six-digit OTP sent to the SIS admin email.");
+      if (String(b.email || "").trim().toLowerCase() !== email || !/^\d{6}$/.test(otp)) return fail("Enter the six-digit OTP sent to the SIS admin email.");
       const row = await env.DB.prepare("SELECT otp_hash,expires_at,attempts FROM admin_login_otps WHERE email=?").bind(email).first();
       const now = Math.floor(Date.now()/1000);
       if (!row || Number(row.expires_at) < now) { await env.DB.prepare("DELETE FROM admin_login_otps WHERE email=?").bind(email).run(); return fail("OTP expired. Request a new OTP.", 401); }
