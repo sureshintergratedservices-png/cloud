@@ -25,24 +25,7 @@
 <div class="overlay" id="accountOverlay" onclick="if(event.target===this)closeOverlay('accountOverlay')"><div class="panel"><div class="panel-head"><h2>Welcome to SIS</h2><button class="x" onclick="closeOverlay('accountOverlay')">✕</button></div><p class="muted">Customer account sign in</p><input class="field" id="accountEmail" type="email" placeholder="Email address"><input class="field" id="accountPassword" type="password" placeholder="Password (10+ characters)"><input class="field" id="accountName" placeholder="Full name (for new account)"><input class="field" id="accountPhone" placeholder="Enter mobile number" inputmode="numeric" maxlength="10"><button class="primary" onclick="accountDemo()">Sign in</button><button class="secondary" style="width:100%;margin-top:8px" onclick="customerRegister()">Create customer account</button><p class="muted" id="accountMsg">Sign in with your registered email and password, or create a customer account.</p></div></div>
 <div class="overlay" id="partnerOverlay" onclick="if(event.target===this)closeOverlay('partnerOverlay')"><div class="panel wide"><div class="panel-head"><div><h2>SIS Partner Centre</h2><div class="muted">Dedicated seller and administrator workspaces</div></div><button class="x" onclick="closeOverlay('partnerOverlay')">✕</button></div><div class="tabs"><button class="tab active" onclick="showPartner('seller',this)">Seller dashboard</button><button class="tab" onclick="showPartner('admin',this)">Admin dashboard</button></div><div id="partnerContent"></div><p class="muted" style="margin-top:12px">Secure SIS partner access. Seller applications require SIS Admin approval.</p></div></div>
 <script>
-let products=[
-{id:1,n:'Premium Basmati Rice',w:'5 kg',c:'Grocery',p:449,m:599,e:'🌾',s:'FreshMart',img:'https://images.unsplash.com/photo-1586201375761-83865001e31c?w=600'},
-{id:2,n:'Mustard Oil',w:'1 L',c:'Grocery',p:189,m:229,e:'🫙',s:'Daily Needs',img:'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?w=600'},
-{id:3,n:'Wireless Earbuds',w:'1 unit',c:'Electronics',p:799,m:1499,e:'🎧',s:'Tech Avenue',img:'https://images.unsplash.com/photo-1606220945770-b5b6c2c55bf1?w=600'},
-{id:4,n:'Cotton T-Shirt',w:'1 piece',c:'Fashion',p:349,m:699,e:'👕',s:'Urban Wear',img:'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=600'},
-{id:5,n:'Steel Water Bottle',w:'1 L',c:'Home',p:249,m:399,e:'🥤',s:'HomeKart',img:'https://images.unsplash.com/photo-1602143407151-7111542de6e8?w=600'},
-{id:6,n:'Skin Care Combo',w:'3 pieces',c:'Beauty',p:599,m:899,e:'🧴',s:'Glow Store',img:'https://images.unsplash.com/photo-1556228720-195a672e8a03?w=600'},
-{id:7,n:'LED Desk Lamp',w:'1 unit',c:'Home',p:499,m:799,e:'💡',s:'Bright Living',img:'https://images.unsplash.com/photo-1507473885765-e6ed057f782c?w=600'},
-{id:8,n:'Yoga Mat',w:'6 mm',c:'Sports',p:399,m:649,e:'🧘',s:'FitLife',img:'https://images.unsplash.com/photo-1592432678016-e910b452f9a2?w=600'},
-{id:9,n:'Building Blocks',w:'1 set',c:'Toys',p:299,m:499,e:'🧸',s:'Happy Kids',img:'https://images.unsplash.com/photo-1587654780291-39c9404d746b?w=600'},
-{id:10,n:'Organic Green Tea',w:'100 g',c:'Grocery',p:159,m:220,e:'🍵',s:'FreshMart',img:'https://images.unsplash.com/photo-1564890369478-c89ca6d9cde9?w=600'},
-{id:11,n:'Fresh Apples',w:'1 kg',c:'Fruits',p:149,m:190,e:'🍎',s:'Green Basket',img:'https://images.unsplash.com/photo-1560806887-1e4cd0b6cbd6?w=600'},
-{id:12,n:'Fresh Milk',w:'1 L',c:'Dairy',p:62,m:70,e:'🥛',s:'Daily Needs',img:'https://images.unsplash.com/photo-1563636619-e9143da7973b?w=600'},
-{id:13,n:'Potato',w:'1 kg',c:'Vegetables',p:35,m:45,e:'🥔',s:'Green Basket',img:'https://images.unsplash.com/photo-1518977676601-b53f82aba655?w=600'},
-{id:14,n:'Orange Juice',w:'1 L',c:'Beverages',p:119,m:150,e:'🧃',s:'Daily Needs',img:'https://images.unsplash.com/photo-1600271886742-f049cd451bba?w=600'},
-{id:15,n:'Dishwash Liquid',w:'500 ml',c:'Household',p:99,m:135,e:'🧽',s:'HomeKart',img:'https://images.unsplash.com/photo-1585421514738-01798e348b17?w=600'},
-{id:16,n:'Chocolate Cookies',w:'250 g',c:'Snacks',p:89,m:120,e:'🍪',s:'FreshMart',img:'https://images.unsplash.com/photo-1499636136210-6f4ee915583e?w=600'}
-];
+let products=[];
 const cats=[['All','✨'],['Grocery','🌾'],['Fruits','🍎'],['Vegetables','🥦'],['Dairy','🥛'],['Snacks','🍪'],['Beverages','🧃'],['Electronics','🎧'],['Fashion','👕'],['Home','🏡'],['Beauty','🧴'],['Sports','⚽'],['Toys','🧸'],['Household','🧽']];
 let cat='All',q='',cart=JSON.parse(localStorage.getItem('sis_cart')||'{}'),locationName=localStorage.getItem('sis_location')||'Select location';
 const money=n=>'₹'+Number(n).toLocaleString('en-IN');
@@ -60,6 +43,7 @@ function openCart(){document.getElementById('cartOverlay').classList.add('show')
 function closeOverlay(id){document.getElementById(id).classList.remove('show')}
 function startCheckout(){if(!cartCount()){document.getElementById('cartMsg').textContent='Your cart is empty.';return}closeOverlay('cartOverlay');document.getElementById('checkoutOverlay').classList.add('show')}
 async function placeDemoOrder(){
+ if(!products.length){document.getElementById('checkoutMsg').textContent='No approved live products are available yet. Please check back after a SIS seller publishes products.';return}
  const addr=document.getElementById("address").value.trim(),phone=document.getElementById("phone").value.trim(),msg=document.getElementById("checkoutMsg");
  if(addr.length<8){msg.textContent="Please enter a complete delivery address.";return}
  if(!/^\d{10}$/.test(phone)){msg.textContent="Please enter a valid 10-digit phone number.";return}
@@ -93,7 +77,7 @@ function showPartner(type,btn){
  document.querySelectorAll('#partnerOverlay .tab').forEach(x=>x.classList.remove('active'));if(btn)btn.classList.add('active');
  const c=document.getElementById('partnerContent');
  if(type==='seller'){c.innerHTML='<div class="dashboard-grid"><div class="dash-card"><h3>Seller Login</h3><label class="formlabel">Email</label><input class="field" id="partnerEmail" type="email"><label class="formlabel">Password</label><input class="field" id="partnerPassword" type="password"><button class="primary" onclick="partnerSignIn(\'seller\')">Login to Seller Panel</button><p class="muted" id="partnerMsg"></p></div><div class="dash-card"><h3>Become a Seller</h3><input class="field" id="sellerName" placeholder="Owner full name"><input class="field" id="sellerStore" placeholder="Store / business name"><input class="field" id="sellerEmail" type="email" placeholder="Email"><input class="field" id="sellerPhone" maxlength="10" placeholder="10-digit mobile"><input class="field" id="sellerPassword" type="password" placeholder="Password (10+ characters)"><button class="primary" onclick="sellerApply()">Submit seller application</button><p class="muted" id="sellerApplyMsg">Your store will be reviewed by SIS Admin.</p></div></div><div id="partnerData"></div>'}
- else{c.innerHTML='<div class="dash-card"><h3>Administrator Login</h3><label class="formlabel">Admin email</label><input class="field" id="partnerEmail" type="email"><label class="formlabel">Password</label><input class="field" id="partnerPassword" type="password"><button class="primary" onclick="partnerSignIn(\'admin\')">Login to Admin Panel</button><p class="muted" id="partnerMsg"></p><div id="partnerData"></div></div>'}
+ else{c.innerHTML='<div class="dash-card"><h3>Administrator Login</h3><p class="muted">SIS Admin access uses secure Gmail OTP. Password login is disabled.</p><a class="primary" style="display:inline-block;text-decoration:none" href="/admin-login.html">Open secure Admin Login →</a></div>'}
 }
 async function sellerApply(){const m=document.getElementById('sellerApplyMsg');try{const b={name:document.getElementById('sellerName').value.trim(),store_name:document.getElementById('sellerStore').value.trim(),email:document.getElementById('sellerEmail').value.trim(),phone:document.getElementById('sellerPhone').value.trim(),password:document.getElementById('sellerPassword').value,role:'seller'};const r=await fetch('/api/auth/register',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});const d=await r.json();if(!r.ok)throw new Error(d.error||'Application failed');m.textContent=d.message}catch(e){m.textContent=e.message}}
 async function partnerSignIn(type){
