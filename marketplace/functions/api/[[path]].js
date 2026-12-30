@@ -53,7 +53,7 @@ export async function onRequest({ request, env }) {
       const existing=await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role='admin'").first();
       if(existing.n>0)return fail("Admin setup has already been completed.",409);
       const bdy=await request.json(),email=String(bdy.email||"").trim().toLowerCase(),name=String(bdy.name||"SIS Administrator").trim(),password=String(bdy.password||"");
-      if(!/^\S+@\S+\\.\S+$/.test(email)||name.length<2||password.length<12)return fail("Enter a valid email, name and password of at least 12 characters.");
+      if(!/^\S+@\S+\.\S+$/.test(email)||name.length<2||password.length<12)return fail("Enter a valid email, name and password of at least 12 characters.");
       const exists=await env.DB.prepare("SELECT id FROM users WHERE email=?").bind(email).first();if(exists)return fail("This email is already registered.",409);
       await env.DB.prepare("INSERT INTO users(id,email,password_hash,name,role,status) VALUES(?,?,?,?, 'admin','active')").bind(crypto.randomUUID(),email,await hashPassword(password),name).run();
       return json({ok:true,message:"SIS administrator created. Sign in through Admin Login."},201);
@@ -171,7 +171,7 @@ export async function onRequest({ request, env }) {
     }
     if (path === "/api/delivery/register" && request.method === "POST") {
       const b=await request.json(),name=String(b.name||"").trim(),email=String(b.email||"").trim().toLowerCase(),phone=String(b.phone||"").replace(/\D/g,""),password=String(b.password||""),vehicle=String(b.vehicle_type||"").trim(),number=String(b.vehicle_number||"").trim().toUpperCase();
-      if(name.length<2||!/^\S+@\S+\\.\S+$/.test(email)||phone.length!==10||password.length<10||!vehicle||number.length<4)return fail("Name, valid email, 10-digit phone, password (10+), vehicle type and registration number are required.");
+      if(name.length<2||!/^\S+@\S+\.\S+$/.test(email)||phone.length!==10||password.length<10||!vehicle||number.length<4)return fail("Name, valid email, 10-digit phone, password (10+), vehicle type and registration number are required.");
       const exists=await env.DB.prepare("SELECT id FROM delivery_partners WHERE email=? OR phone=?").bind(email,phone).first();if(exists)return fail("Email or phone is already registered.",409);
       await env.DB.prepare("INSERT INTO delivery_partners(id,name,email,phone,password_hash,vehicle_type,vehicle_number) VALUES(?,?,?,?,?,?,?)").bind(crypto.randomUUID(),name,email,phone,await hashPassword(password),vehicle,number).run();
       return json({ok:true,message:"Delivery partner application submitted. SIS admin approval is pending."},201);
