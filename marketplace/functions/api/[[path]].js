@@ -179,29 +179,29 @@ export async function onRequest({ request, env }) {
     }
     if (path === "/api/customer/addresses" && request.method === "GET") {
       const u=await requireRole(request,env,["customer"]);
-      const rows=await env.DB.prepare("SELECT id,label,recipient_name,phone,address,is_default,created_at FROM customer_addresses WHERE customer_id=? ORDER BY is_default DESC,created_at DESC").bind(u.id).all();
+      const rows=await env.DB.prepare("SELECT id,label,recipient_name,phone,address,latitude,longitude,is_default,created_at FROM customer_addresses WHERE customer_id=? ORDER BY is_default DESC,created_at DESC").bind(u.id).all();
       return json({addresses:rows.results||[]});
     }
     if (path === "/api/customer/addresses" && request.method === "POST") {
       const u=await requireRole(request,env,["customer"]),b=await request.json();
-      const label=String(b.label||"Home").trim().slice(0,30),name=String(b.recipient_name||"").trim().slice(0,100),phone=String(b.phone||"").replace(/\D/g,""),address=String(b.address||"").trim().slice(0,500);
-      if(name.length<2||phone.length!==10||address.length<8)return fail("Enter recipient name, valid 10-digit phone and complete address.");
+      const label=String(b.label||"Home").trim().slice(0,30),name=String(b.recipient_name||"").trim().slice(0,100),phone=String(b.phone||"").replace(/\D/g,""),address=String(b.address||"").trim().slice(0,500),latitude=b.latitude==null?null:Number(b.latitude),longitude=b.longitude==null?null:Number(b.longitude);
+      if(name.length<2||phone.length!==10||address.length<8)return fail("Enter recipient name, valid 10-digit phone and complete address.");if((latitude===null)!==(longitude===null)||(latitude!==null&&(!Number.isFinite(latitude)||latitude < -90||latitude > 90||!Number.isFinite(longitude)||longitude < -180||longitude > 180)))return fail("Invalid GPS coordinates.");if((latitude===null)!==(longitude===null)||(latitude!==null&&(!Number.isFinite(latitude)||latitude < -90||latitude > 90||!Number.isFinite(longitude)||longitude < -180||longitude > 180)))return fail("Invalid GPS coordinates.");
       const existing=await env.DB.prepare("SELECT id FROM customer_addresses WHERE customer_id=? AND phone=? AND address=? LIMIT 1").bind(u.id,phone,address).first();
       if(existing){if(b.is_default)await env.DB.batch([env.DB.prepare("UPDATE customer_addresses SET is_default=0 WHERE customer_id=?").bind(u.id),env.DB.prepare("UPDATE customer_addresses SET is_default=1 WHERE id=? AND customer_id=?").bind(existing.id,u.id)]);return json({ok:true,id:existing.id,existing:true});}
       const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM customer_addresses WHERE customer_id=?").bind(u.id).first();
       if(Number(count?.n||0)>=10)return fail("You can save up to 10 delivery addresses.");
       const id=crypto.randomUUID(),makeDefault=!!b.is_default||Number(count?.n||0)===0;
       const statements=[];if(makeDefault)statements.push(env.DB.prepare("UPDATE customer_addresses SET is_default=0 WHERE customer_id=?").bind(u.id));
-      statements.push(env.DB.prepare("INSERT INTO customer_addresses(id,customer_id,label,recipient_name,phone,address,is_default) VALUES(?,?,?,?,?,?,?)").bind(id,u.id,label||"Home",name,phone,address,makeDefault?1:0));
+      statements.push(env.DB.prepare("INSERT INTO customer_addresses(id,customer_id,label,recipient_name,phone,address,latitude,longitude,is_default) VALUES(?,?,?,?,?,?,?,?,?)").bind(id,u.id,label||"Home",name,phone,address,latitude,longitude,makeDefault?1:0));
       await env.DB.batch(statements);return json({ok:true,id},201);
     }
     if (path.startsWith("/api/customer/addresses/") && request.method === "PATCH") {
       const u=await requireRole(request,env,["customer"]),id=path.split("/").pop(),b=await request.json();
       const row=await env.DB.prepare("SELECT id FROM customer_addresses WHERE id=? AND customer_id=?").bind(id,u.id).first();if(!row)return fail("Address not found.",404);
-      const label=String(b.label||"Home").trim().slice(0,30),name=String(b.recipient_name||"").trim().slice(0,100),phone=String(b.phone||"").replace(/\D/g,""),address=String(b.address||"").trim().slice(0,500);
+      const label=String(b.label||"Home").trim().slice(0,30),name=String(b.recipient_name||"").trim().slice(0,100),phone=String(b.phone||"").replace(/\D/g,""),address=String(b.address||"").trim().slice(0,500),latitude=b.latitude==null?null:Number(b.latitude),longitude=b.longitude==null?null:Number(b.longitude);
       if(name.length<2||phone.length!==10||address.length<8)return fail("Enter recipient name, valid 10-digit phone and complete address.");
       const statements=[];if(b.is_default)statements.push(env.DB.prepare("UPDATE customer_addresses SET is_default=0 WHERE customer_id=?").bind(u.id));
-      statements.push(env.DB.prepare("UPDATE customer_addresses SET label=?,recipient_name=?,phone=?,address=?,is_default=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND customer_id=?").bind(label||"Home",name,phone,address,b.is_default?1:0,id,u.id));
+      statements.push(env.DB.prepare("UPDATE customer_addresses SET label=?,recipient_name=?,phone=?,address=?,latitude=?,longitude=?,is_default=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND customer_id=?").bind(label||"Home",name,phone,address,latitude,longitude,b.is_default?1:0,id,u.id));
       await env.DB.batch(statements);return json({ok:true});
     }
     if (path.startsWith("/api/customer/addresses/") && request.method === "DELETE") {
@@ -270,7 +270,7 @@ export async function onRequest({ request, env }) {
           reserved.push(x);
         }
       }catch(e){for(const y of reserved)await env.DB.prepare("UPDATE products SET stock=stock+? WHERE id=?").bind(y.qty,y.p.id).run();throw e;}
-      const statements=[env.DB.prepare("INSERT INTO orders(id,customer_id,order_number,subtotal_paise,delivery_paise,total_paise,address_json) VALUES(?,?,?,?,?,?,?)").bind(orderId,u.id,orderNumber,subtotal,0,subtotal,JSON.stringify({address,phone}))];
+      const statements=[env.DB.prepare("INSERT INTO orders(id,customer_id,order_number,subtotal_paise,delivery_paise,total_paise,address_json) VALUES(?,?,?,?,?,?,?)").bind(orderId,u.id,orderNumber,subtotal,0,subtotal,JSON.stringify({address,phone,latitude:b.latitude==null?null:Number(b.latitude),longitude:b.longitude==null?null:Number(b.longitude)}))];
       for(const x of prepared)statements.push(env.DB.prepare("INSERT INTO order_items(id,order_id,product_id,store_id,quantity,unit_price_paise) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),orderId,x.p.id,x.p.store_id,x.qty,x.p.price_paise));
       try{await env.DB.batch(statements);}catch(e){for(const x of reserved)await env.DB.prepare("UPDATE products SET stock=stock+? WHERE id=?").bind(x.qty,x.p.id).run();console.error(JSON.stringify({message:"order batch failed",error:String(e)}));return fail("Could not place order. Please retry.",409);}
       return json({ok:true,order_number:orderNumber,total_paise:subtotal,status:"placed",payment:"cash_on_delivery"},201);
