@@ -7,12 +7,12 @@ const unhex = s => new Uint8Array((s.match(/.{2}/g) || []).map(x => parseInt(x, 
 async function hashPassword(password, saltHex) {
   const salt = saltHex ? unhex(saltHex) : crypto.getRandomValues(new Uint8Array(16));
   const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 210000 }, key, 256);
-  return `pbkdf2$210000$${hex(salt)}$${hex(bits)}`;
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 100000 }, key, 256);
+  return `pbkdf2$100000$${hex(salt)}$${hex(bits)}`;
 }
 async function verifyPassword(password, stored) {
   const p = String(stored || "").split("$");
-  if (p.length !== 4 || p[0] !== "pbkdf2" || p[1] !== "210000") return false;
+  if (p.length !== 4 || p[0] !== "pbkdf2" || p[1] !== "100000") return false;
   const actual = await hashPassword(password, p[2]);
   const a = unhex(actual.split("$")[3]), b = unhex(p[3]);
   if (a.length !== b.length) return false;
