@@ -113,9 +113,8 @@ async function customerRegister(){
  if(body.password.length<10)throw new Error('Password must be at least 10 characters.');
  if(body.phone.length!==10)throw new Error('Please enter a valid 10-digit mobile number.');
  const r=await fetch('/api/auth/register',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw new Error(d.error||'Registration failed');
- const lr=await fetch('/api/auth/login',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({email:body.email,password:body.password})});const ld=await lr.json();if(!lr.ok)throw new Error(ld.error||'Account created. Please sign in.');
- const me=await fetch('/api/me',{credentials:'same-origin'}),md=await me.json();if(!me.ok)throw new Error(md.error||'Account created; please sign in.');
- msg.textContent='Welcome '+(md.user?.name||body.name)+'! Your SIS customer account is ready and you are signed in.';
+ if(!d.user)throw new Error('Account created, but automatic sign-in was not completed. Please sign in using your email and password.');
+ msg.textContent='Welcome '+(d.user.name||body.name)+'! Your SIS customer account is ready and you are signed in.';
  await loadMyOrders();
  }catch(e){msg.textContent=e.message}}
 function openPartner(){document.getElementById('partnerOverlay').classList.add('show');showPartner('seller',document.querySelector('#partnerOverlay .tab'))}
