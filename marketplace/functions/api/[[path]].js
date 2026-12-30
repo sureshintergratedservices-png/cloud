@@ -207,7 +207,7 @@ export async function onRequest({ request, env }) {
       return json({ok:true,order_number:orderNumber,total_paise:subtotal,status:"placed",payment:"cash_on_delivery"},201);
     }
     if (path === "/api/orders" && request.method === "GET") {
-      const u=await requireRole(request,env,["customer"]);const rows=await env.DB.prepare("SELECT order_number,status,total_paise,created_at FROM orders WHERE customer_id=? ORDER BY created_at DESC LIMIT 50").bind(u.id).all();return json({orders:rows.results||[]});
+      const u=await requireRole(request,env,["customer"]);const rows=await env.DB.prepare("SELECT o.order_number,o.status,o.total_paise,o.created_at,od.status AS delivery_status,dp.name AS delivery_partner_name,dp.phone AS delivery_partner_phone FROM orders o LEFT JOIN order_deliveries od ON od.order_id=o.id LEFT JOIN delivery_partners dp ON dp.id=od.partner_id WHERE o.customer_id=? ORDER BY o.created_at DESC LIMIT 50").bind(u.id).all();return json({orders:rows.results||[]});
     }
     if (path === "/api/admin/overview" && request.method === "GET") {
       await requireRole(request,env,["admin"]);
@@ -333,7 +333,7 @@ export async function onRequest({ request, env }) {
     }
     const deliveryRaw=(request.headers.get("cookie")||"").split(";").map(x=>x.trim()).find(x=>x.startsWith("sis_delivery_session="))?.slice(21);
     let deliveryUser=null;
-    if(deliveryRaw){const digest=hex(await crypto.subtle.digest("SHA-256",enc.encode(deliveryRaw)));deliveryUser=await env.DB.prepare("SELECT p.id,p.name,p.email,p.phone,p.vehicle_type,p.vehicle_number,p.status FROM delivery_sessions x JOIN delivery_partners p ON p.id=x.partner_id WHERE x.token_hash=? AND x.expires_at>?").bind(digest,Math.floor(Date.now()/1000)).first();}
+    if(deliveryRaw){const digest=hex(await crypto.subtle.digest("SHA-256",enc.encode(deliveryRaw)));deliveryUser=await env.DB.prepare("SELECT p.id,p.name,p.email,p.phone,p.vehicle_type,p.vehicle_number,p.status FROM delivery_sessions x JOIN delivery_partners p ON p.id=x.partner_id WHERE x.token_hash=? AND x.expires_at>? AND p.status='active'").bind(digest,Math.floor(Date.now()/1000)).first();}
     if(path==="/api/delivery/me"&&request.method==="GET"){if(!deliveryUser)return fail("Please sign in as a delivery partner.",401);return json({partner:deliveryUser});}
     if(path==="/api/delivery/orders"&&request.method==="GET"){
       if(!deliveryUser)return fail("Please sign in as a delivery partner.",401);
