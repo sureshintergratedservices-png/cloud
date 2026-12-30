@@ -341,7 +341,7 @@ export async function onRequest({ request, env }) {
       const current=await env.DB.prepare("SELECT id,partner_id,status FROM order_deliveries WHERE order_id=?").bind(id).first();
       if(!current&&status==="accepted"){
         const eligible=await env.DB.prepare("SELECT id FROM orders WHERE id=? AND status IN ('confirmed','packed')").bind(id).first();if(!eligible)return fail("Order is no longer available.",409);
-        await env.DB.prepare("INSERT INTO order_deliveries(id,order_id,partner_id,status,fee_paise) VALUES(?,?,?,'accepted',3000)").bind(crypto.randomUUID(),id,deliveryUser.id).run();
+        try{await env.DB.prepare("INSERT INTO order_deliveries(id,order_id,partner_id,status,fee_paise) VALUES(?,?,?,'accepted',3000)").bind(crypto.randomUUID(),id,deliveryUser.id).run();}catch(e){return fail("This order was just accepted by another delivery partner. Refresh your jobs.",409);}
       }else{
         if(!current||current.partner_id!==deliveryUser.id)return fail("This order is not assigned to you.",403);
         const allowed={accepted:["picked_up"],picked_up:["on_the_way"],on_the_way:["delivered"]};
