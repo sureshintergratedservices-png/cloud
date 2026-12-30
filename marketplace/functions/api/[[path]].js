@@ -45,7 +45,7 @@ export async function onRequest({ request, env }) {
       return json({categories:rows.results||[]});
     }
     if (path === "/api/products" && request.method === "GET") {
-      const rows = await env.DB.prepare("SELECT p.id,p.name,p.description,p.price_paise,p.mrp_paise,p.stock,p.image_url,p.is_demo,c.name AS category,s.name AS seller,s.slug AS store_slug,CASE WHEN p.is_demo=1 AND su.role='seller' AND p.name LIKE 'SIS COD Test%' THEN 1 ELSE 0 END AS test_checkout_enabled FROM products p JOIN stores s ON s.id=p.store_id JOIN users su ON su.id=s.owner_id LEFT JOIN categories c ON c.id=p.category_id WHERE p.status='active' AND s.status='active' AND p.stock>0 ORDER BY p.created_at DESC LIMIT 100").all();
+      const rows = await env.DB.prepare("SELECT p.id,p.name,p.description,p.price_paise,p.mrp_paise,p.stock,p.image_url,p.is_demo,c.name AS category,s.name AS seller,s.slug AS store_slug,CASE WHEN p.is_demo=1 THEN 1 ELSE 0 END AS test_checkout_enabled FROM products p JOIN stores s ON s.id=p.store_id JOIN users su ON su.id=s.owner_id LEFT JOIN categories c ON c.id=p.category_id WHERE p.status='active' AND s.status='active' AND p.stock>0 ORDER BY p.created_at DESC LIMIT 100").all();
       return json({ products: rows.results || [] });
     }
     if (path === "/api/admin/bootstrap" && request.method === "POST") {
@@ -304,18 +304,21 @@ export async function onRequest({ request, env }) {
       const address=String(b.address||"").trim(),phone=String(b.phone||"").replace(/\D/g,"");
       if(address.length<8||phone.length!==10)return fail("Complete address and 10-digit phone are required.");const latitude=b.latitude==null?null:Number(b.latitude),longitude=b.longitude==null?null:Number(b.longitude);if((latitude===null)!==(longitude===null)||(latitude!==null&&(!Number.isFinite(latitude)||latitude < -90||latitude > 90||!Number.isFinite(longitude)||longitude < -180||longitude > 180)))return fail("Invalid GPS coordinates.");
       const orderId=crypto.randomUUID(),orderNumber="SIS"+Date.now().toString().slice(-8);let subtotal=0,prepared=[],reserved=[];
-      for(const item of items){const id=String(item.product_id||""),qty=Math.floor(Number(item.quantity));if(!id||qty<1||qty>50)return fail("Invalid cart item.");const p=await env.DB.prepare("SELECT p.id,p.store_id,p.price_paise,p.stock,p.is_demo,p.name,su.role AS store_owner_role FROM products p JOIN stores s ON s.id=p.store_id JOIN users su ON su.id=s.owner_id WHERE p.id=? AND p.status='active' AND s.status='active'").bind(id).first();if(!p||p.stock<qty)return fail("A product is unavailable or has insufficient stock.",409);if(p.is_demo){if(b.test_mode!==true||p.store_owner_role!=="seller"||!String(p.name||"").startsWith("SIS COD Test"))return fail("This demo item is not enabled for COD testing.",409);}else if(b.test_mode===true)return fail("Test checkout can only contain the SIS COD Test product.",409);subtotal+=p.price_paise*qty;prepared.push({p,qty});}
-      try{
-        for(const x of prepared){
-          const r=await env.DB.prepare("UPDATE products SET stock=stock-? WHERE id=? AND stock>=? AND status='active' AND store_id IN (SELECT id FROM stores WHERE status='active')").bind(x.qty,x.p.id,x.qty).run();
-          if(!r.meta?.changes){for(const y of reserved)await env.DB.prepare("UPDATE products SET stock=stock+? WHERE id=?").bind(y.qty,y.p.id).run();return fail("Stock changed while checking out. Please refresh your cart.",409);}
-          reserved.push(x);
-        }
-      }catch(e){for(const y of reserved)await env.DB.prepare("UPDATE products SET stock=stock+? WHERE id=?").bind(y.qty,y.p.id).run();throw e;}
-      const statements=[env.DB.prepare("INSERT INTO orders(id,customer_id,order_number,subtotal_paise,delivery_paise,total_paise,address_json) VALUES(?,?,?,?,?,?,?)").bind(orderId,u.id,orderNumber,subtotal,0,subtotal,JSON.stringify({address,phone,latitude,longitude}))];
+      for(const item of items){const id=String(item.product_id||""),qty=Math.floor(Number(item.quantity));if(!id||qty<1||qty>10000)return fail("Invalid cart item.");const p=await env.DB.prepare("SELECT p.id,p.store_id,p.price_paise,p.stock,p.is_demo,p.name,su.role AS store_owner_role FROM products p JOIN stores s ON s.id=p.store_id JOIN users su ON su.id=s.owner_id WHERE p.id=? AND p.status='active' AND s.status='active'").bind(id).first();if(!p||p.stock<qty)return fail("A product is unavailable or has insufficient stock.",409);if(p.is_demo&&b.test_mode!==true)return fail("Demo products can only be ordered in Test Mode.",409);if(!p.is_demo&&b.test_mode===true)return fail("Test Mode accepts demo products only. Remove real products from the cart.",409);subtotal+=p.price_paise*qty;prepared.push({p,qty});}
+      const isTestOrder=b.test_mode===true;
+      if(!isTestOrder){
+        try{
+          for(const x of prepared){
+            const r=await env.DB.prepare("UPDATE products SET stock=stock-? WHERE id=? AND stock>=? AND status='active' AND store_id IN (SELECT id FROM stores WHERE status='active')").bind(x.qty,x.p.id,x.qty).run();
+            if(!r.meta?.changes){for(const y of reserved)await env.DB.prepare("UPDATE products SET stock=stock+? WHERE id=?").bind(y.qty,y.p.id).run();return fail("Stock changed while checking out. Please refresh your cart.",409);}
+            reserved.push(x);
+          }
+        }catch(e){for(const y of reserved)await env.DB.prepare("UPDATE products SET stock=stock+? WHERE id=?").bind(y.qty,y.p.id).run();throw e;}
+      }
+      const statements=[env.DB.prepare("INSERT INTO orders(id,customer_id,order_number,subtotal_paise,delivery_paise,total_paise,address_json,payment_status) VALUES(?,?,?,?,?,?,?,?)").bind(orderId,u.id,orderNumber,subtotal,0,subtotal,JSON.stringify({address,phone,latitude,longitude,test_mode:isTestOrder}),isTestOrder?"test":"pending")];
       for(const x of prepared)statements.push(env.DB.prepare("INSERT INTO order_items(id,order_id,product_id,store_id,quantity,unit_price_paise) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),orderId,x.p.id,x.p.store_id,x.qty,x.p.price_paise));
       try{await env.DB.batch(statements);}catch(e){for(const x of reserved)await env.DB.prepare("UPDATE products SET stock=stock+? WHERE id=?").bind(x.qty,x.p.id).run();console.error(JSON.stringify({message:"order batch failed",error:String(e)}));return fail("Could not place order. Please retry.",409);}
-      return json({ok:true,order_number:orderNumber,total_paise:subtotal,status:"placed",payment:"cash_on_delivery"},201);
+      return json({ok:true,order_number:orderNumber,total_paise:subtotal,status:"placed",payment:isTestOrder?"test_mode_no_payment_no_stock_deduction":"cash_on_delivery",test_mode:isTestOrder},201);
     }
     if(path.startsWith("/api/orders/")&&path.endsWith("/delivery-otp")&&request.method==="POST"){
       const u=await requireRole(request,env,["customer"]),id=path.split("/")[3],order=await env.DB.prepare("SELECT o.id,o.status,od.status AS delivery_status FROM orders o JOIN order_deliveries od ON od.order_id=o.id WHERE o.id=? AND o.customer_id=?").bind(id,u.id).first();
@@ -448,9 +451,9 @@ export async function onRequest({ request, env }) {
     if (path === "/api/admin/analytics" && request.method === "GET") {
       await requireRole(request,env,["admin"]);
       const [daily,top,stores]=await Promise.all([
-        env.DB.prepare("SELECT date(created_at) AS day,COUNT(*) AS orders,COALESCE(SUM(total_paise),0) AS sales_paise FROM orders WHERE status!='cancelled' AND created_at>=date('now','-13 days') GROUP BY date(created_at) ORDER BY day DESC").all(),
-        env.DB.prepare("SELECT p.name,SUM(oi.quantity) AS units,COALESCE(SUM(oi.quantity*oi.unit_price_paise),0) AS sales_paise FROM order_items oi JOIN products p ON p.id=oi.product_id JOIN orders o ON o.id=oi.order_id WHERE o.status!='cancelled' GROUP BY p.id ORDER BY units DESC LIMIT 10").all(),
-        env.DB.prepare("SELECT s.name,COUNT(DISTINCT o.id) AS orders,COALESCE(SUM(oi.quantity*oi.unit_price_paise),0) AS sales_paise FROM stores s LEFT JOIN order_items oi ON oi.store_id=s.id LEFT JOIN orders o ON o.id=oi.order_id AND o.status!='cancelled' GROUP BY s.id ORDER BY sales_paise DESC LIMIT 10").all()
+        env.DB.prepare("SELECT date(created_at) AS day,COUNT(*) AS orders,COALESCE(SUM(total_paise),0) AS sales_paise FROM orders WHERE status!='cancelled' AND payment_status!='test' AND created_at>=date('now','-13 days') GROUP BY date(created_at) ORDER BY day DESC").all(),
+        env.DB.prepare("SELECT p.name,SUM(oi.quantity) AS units,COALESCE(SUM(oi.quantity*oi.unit_price_paise),0) AS sales_paise FROM order_items oi JOIN products p ON p.id=oi.product_id JOIN orders o ON o.id=oi.order_id WHERE o.status!='cancelled' AND o.payment_status!='test' GROUP BY p.id ORDER BY units DESC LIMIT 10").all(),
+        env.DB.prepare("SELECT s.name,COUNT(DISTINCT o.id) AS orders,COALESCE(SUM(oi.quantity*oi.unit_price_paise),0) AS sales_paise FROM stores s LEFT JOIN order_items oi ON oi.store_id=s.id LEFT JOIN orders o ON o.id=oi.order_id AND o.status!='cancelled' AND o.payment_status!='test' GROUP BY s.id ORDER BY sales_paise DESC LIMIT 10").all()
       ]);
       return json({daily:daily.results||[],top_products:top.results||[],top_stores:stores.results||[]});
     }
