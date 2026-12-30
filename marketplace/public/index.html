@@ -74,63 +74,42 @@ async function placeDemoOrder(){
  }catch(e){msg.textContent=e.message}
 }
 function openLocation(){document.getElementById('locationOverlay').classList.add('show');document.getElementById('locationInput').value=locationName==='Select location'?'':locationName}
-function saveLocation(){let v=document.getElementById('locationInput').value.trim();if(!v)return;locationName=v;localStorage.setItem('sis_location',v);async function loadLiveProducts(){
- try{
-  const r=await fetch('/api/products');const d=await r.json();
-  if(d.products&&d.products.length){
-   products=d.products.map(x=>({id:x.id,n:x.name,w:'In stock: '+x.stock,c:x.category||'Other',p:x.price_paise/100,m:(x.mrp_paise||x.price_paise)/100,e:'🛍️',s:x.seller,img:x.image_url||''}));
-   renderProducts();renderCart();
-   document.getElementById('resultCount').textContent=d.products.length+' live products from SIS sellers';
-  }else{
-   document.getElementById('resultCount').textContent='Sample catalogue · live seller listings appear after approval';
-  }
- }catch(e){document.getElementById('resultCount').textContent='Catalogue preview'}
-}
-document.getElementById('placeLabel').textContent='📍 '+v+'⌄';closeOverlay('locationOverlay')}
+
+function saveLocation(){const v=document.getElementById('locationInput').value.trim();if(!v)return;locationName=v;localStorage.setItem('sis_location',v);document.getElementById('placeLabel').textContent='📍 '+v+'⌄';closeOverlay('locationOverlay')}
+async function loadLiveProducts(){
+ try{const r=await fetch('/api/products');const d=await r.json();if(d.products&&d.products.length){products=d.products.map(x=>({id:x.id,n:x.name,w:'In stock: '+x.stock,c:x.category||'Other',p:x.price_paise/100,m:(x.mrp_paise||x.price_paise)/100,e:'🛍️',s:x.seller,img:x.image_url||''}));renderCats();renderFilters();renderProducts();renderCart();document.getElementById('resultCount').textContent=d.products.length+' live products from SIS sellers'}else{document.getElementById('resultCount').textContent='No approved products yet. Seller listings will appear here.'}}catch(e){document.getElementById('resultCount').textContent='Could not load live catalogue'}}
 function openAccount(){document.getElementById('accountOverlay').classList.add('show')}
 async function accountDemo(){
- const msg=document.getElementById("accountMsg");
- try{
-  const email=document.getElementById("accountEmail").value.trim();
-  const password=document.getElementById("accountPassword").value;
-  const res=await fetch("/api/auth/login",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({email,password})});
-  const data=await res.json();
-  if(!res.ok)throw new Error(data.error||"Login failed");
-  const me=await fetch("/api/me",{credentials:"same-origin"});const profile=await me.json();
-  msg.textContent="Welcome "+profile.user.name+". You are signed in.";
-  setTimeout(()=>closeOverlay("accountOverlay"),900);
- }catch(e){msg.textContent=e.message}
-}
-
+ const msg=document.getElementById('accountMsg');try{const email=document.getElementById('accountEmail').value.trim(),password=document.getElementById('accountPassword').value;
+ const r=await fetch('/api/auth/login',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({email,password})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Login failed');
+ const me=await fetch('/api/me',{credentials:'same-origin'}),p=await me.json();if(!me.ok)throw new Error(p.error||'Could not load account');if(p.user.role!=='customer')throw new Error('Please use the Seller/Admin login for this account.');
+ msg.textContent='Welcome '+p.user.name+'. Signed in successfully.';setTimeout(()=>closeOverlay('accountOverlay'),900)
+ }catch(e){msg.textContent=e.message}}
 async function customerRegister(){
- const msg=document.getElementById("accountMsg");
- try{
-  const body={email:document.getElementById("accountEmail").value.trim(),password:document.getElementById("accountPassword").value,name:document.getElementById("accountName").value,phone:document.getElementById("accountPhone").value,role:"customer"};
-  const r=await fetch("/api/auth/register",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw new Error(d.error||"Registration failed");
-  msg.textContent=d.message+" Now sign in with your email and password.";
- }catch(e){msg.textContent=e.message}
-}
-function openPartner(){document.getElementById('partnerOverlay').classList.add('show');showPartner('seller',document.querySelector('.tab'))}
-function showPartner(type,btn){
- document.querySelectorAll("#partnerOverlay .tab").forEach(x=>x.classList.remove("active"));
- if(btn)btn.classList.add("active");
- document.getElementById("partnerContent").innerHTML='<div class="dash-card"><h3>'+(type==="seller"?"Seller login":"Admin login")+'</h3><label class="formlabel">Email</label><input class="field" id="partnerEmail" type="email" placeholder="Registered email"><label class="formlabel">Password</label><input class="field" id="partnerPassword" type="password" placeholder="Password"><button class="primary" onclick="partnerSignIn(\''+type+'\')">Sign in</button><p class="muted" id="partnerMsg"></p><pre id="partnerData" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px"></pre></div>';
-}
-async function partnerSignIn(type){
- const msg=document.getElementById("partnerMsg"),out=document.getElementById("partnerData");
- try{
-  const res=await fetch("/api/auth/login",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({email:document.getElementById("partnerEmail").value,password:document.getElementById("partnerPassword").value})});
-  const data=await res.json();if(!res.ok)throw new Error(data.error||"Login failed");
-  const meRes=await fetch("/api/me",{credentials:"same-origin"}),me=await meRes.json();
-  if(me.user.role!==type)throw new Error("This account does not have "+type+" access.");
-  if(me.user.status!=="active"){msg.textContent="Seller application is awaiting SIS admin approval.";return}
-  msg.textContent="Signed in as "+me.user.name;
-  const path=type==="admin"?"/admin/overview":"/seller/products";
-  const r=await fetch("/api"+path,{credentials:"same-origin"}),d=await r.json();if(!r.ok)throw new Error(d.error||"Could not load dashboard");
-  out.textContent=JSON.stringify(d,null,2);
- }catch(e){msg.textContent=e.message}
-}
+ const msg=document.getElementById('accountMsg');try{const body={email:document.getElementById('accountEmail').value.trim(),password:document.getElementById('accountPassword').value,name:document.getElementById('accountName').value.trim(),phone:document.getElementById('accountPhone').value.trim(),role:'customer'};
+ const r=await fetch('/api/auth/register',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw new Error(d.error||'Registration failed');msg.textContent=d.message+' Please sign in.'}catch(e){msg.textContent=e.message}}
 function openPartner(){document.getElementById('partnerOverlay').classList.add('show');showPartner('seller',document.querySelector('#partnerOverlay .tab'))}
+function showPartner(type,btn){
+ document.querySelectorAll('#partnerOverlay .tab').forEach(x=>x.classList.remove('active'));if(btn)btn.classList.add('active');
+ const c=document.getElementById('partnerContent');
+ if(type==='seller'){c.innerHTML='<div class="dashboard-grid"><div class="dash-card"><h3>Seller Login</h3><label class="formlabel">Email</label><input class="field" id="partnerEmail" type="email"><label class="formlabel">Password</label><input class="field" id="partnerPassword" type="password"><button class="primary" onclick="partnerSignIn(\'seller\')">Login to Seller Panel</button><p class="muted" id="partnerMsg"></p></div><div class="dash-card"><h3>Become a Seller</h3><input class="field" id="sellerName" placeholder="Owner full name"><input class="field" id="sellerStore" placeholder="Store / business name"><input class="field" id="sellerEmail" type="email" placeholder="Email"><input class="field" id="sellerPhone" maxlength="10" placeholder="10-digit mobile"><input class="field" id="sellerPassword" type="password" placeholder="Password (10+ characters)"><button class="primary" onclick="sellerApply()">Submit seller application</button><p class="muted" id="sellerApplyMsg">Your store will be reviewed by SIS Admin.</p></div></div><div id="partnerData"></div>'}
+ else{c.innerHTML='<div class="dash-card"><h3>Administrator Login</h3><label class="formlabel">Admin email</label><input class="field" id="partnerEmail" type="email"><label class="formlabel">Password</label><input class="field" id="partnerPassword" type="password"><button class="primary" onclick="partnerSignIn(\'admin\')">Login to Admin Panel</button><p class="muted" id="partnerMsg"></p><div id="partnerData"></div></div>'}
+}
+async function sellerApply(){const m=document.getElementById('sellerApplyMsg');try{const b={name:document.getElementById('sellerName').value.trim(),store_name:document.getElementById('sellerStore').value.trim(),email:document.getElementById('sellerEmail').value.trim(),phone:document.getElementById('sellerPhone').value.trim(),password:document.getElementById('sellerPassword').value,role:'seller'};const r=await fetch('/api/auth/register',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});const d=await r.json();if(!r.ok)throw new Error(d.error||'Application failed');m.textContent=d.message}catch(e){m.textContent=e.message}}
+async function partnerSignIn(type){
+ const msg=document.getElementById('partnerMsg'),out=document.getElementById('partnerData');try{
+ const r=await fetch('/api/auth/login',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({email:document.getElementById('partnerEmail').value.trim(),password:document.getElementById('partnerPassword').value})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Login failed');
+ const mr=await fetch('/api/me',{credentials:'same-origin'}),me=await mr.json();if(!mr.ok)throw new Error(me.error||'Could not verify account');if(me.user.role!==type)throw new Error('This account does not have '+type+' access.');if(me.user.status!=='active')throw new Error('This account is awaiting SIS approval.');
+ msg.textContent='Welcome '+me.user.name;
+ if(type==='seller')await sellerDashboard(out);else await adminDashboard(out);
+ }catch(e){msg.textContent=e.message}}
+async function apiCall(path,opts={}){const r=await fetch('/api'+path,{credentials:'same-origin',headers:{'content-type':'application/json',...(opts.headers||{})},...opts});const d=await r.json();if(!r.ok)throw new Error(d.error||'Request failed');return d}
+async function sellerDashboard(out){const [p,o]=await Promise.all([apiCall('/seller/products'),apiCall('/seller/orders')]);out.innerHTML='<div class="stats"><div class="stat"><b>'+p.products.length+'</b><span>Products</span></div><div class="stat"><b>'+o.orders.length+'</b><span>Order lines</span></div><div class="stat"><b>'+p.store_status+'</b><span>Store status</span></div></div><div class="dash-card"><h3>Add a product</h3><input class="field" id="newProductName" placeholder="Product name"><input class="field" id="newProductCategory" placeholder="Category (e.g. Grocery)"><input class="field" id="newProductPrice" type="number" min="0" step=".01" placeholder="Price ₹"><input class="field" id="newProductMrp" type="number" min="0" step=".01" placeholder="MRP ₹ (optional)"><input class="field" id="newProductStock" type="number" min="0" placeholder="Stock quantity"><input class="field" id="newProductImage" placeholder="Image URL (optional)"><button class="primary" onclick="sellerAddProduct()">Save product for approval</button><p class="muted" id="sellerProductMsg"></p></div><div class="dashboard-grid"><div class="dash-card"><h3>My products</h3><pre style="white-space:pre-wrap;font-size:11px">'+escapeHtml(JSON.stringify(p.products,null,2))+'</pre></div><div class="dash-card"><h3>My orders</h3><pre style="white-space:pre-wrap;font-size:11px">'+escapeHtml(JSON.stringify(o.orders,null,2))+'</pre></div></div>'}
+async function sellerAddProduct(){const m=document.getElementById('sellerProductMsg');try{const b={name:document.getElementById('newProductName').value,category:document.getElementById('newProductCategory').value,price:document.getElementById('newProductPrice').value,mrp:document.getElementById('newProductMrp').value||null,stock:document.getElementById('newProductStock').value,image_url:document.getElementById('newProductImage').value};const d=await apiCall('/seller/products',{method:'POST',body:JSON.stringify(b)});m.textContent=d.message;const out=document.getElementById('partnerData');await sellerDashboard(out)}catch(e){m.textContent=e.message}}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function adminDashboard(out){const [overview,sellers,products,orders,partners]=await Promise.all([apiCall('/admin/overview'),apiCall('/admin/sellers'),apiCall('/admin/products'),apiCall('/admin/orders'),apiCall('/admin/delivery-partners')]);out.innerHTML='<div class="stats"><div class="stat"><b>'+overview.users.reduce((n,x)=>n+Number(x.count),0)+'</b><span>Users</span></div><div class="stat"><b>'+sellers.sellers.length+'</b><span>Sellers</span></div><div class="stat"><b>'+orders.orders.length+'</b><span>Orders</span></div><div class="stat"><b>₹'+(overview.sales_paise/100).toFixed(2)+'</b><span>Gross sales</span></div></div><div class="dashboard-grid"><div class="dash-card"><h3>Seller approvals</h3>'+sellers.sellers.map(x=>'<p>'+escapeHtml(x.store_name)+' · '+escapeHtml(x.email)+' · '+x.store_status+' <button class="secondary" onclick="adminUpdate(\'sellers\',\''+x.store_id+'\',\'active\')">Approve</button> <button class="secondary" onclick="adminUpdate(\'sellers\',\''+x.store_id+'\',\'rejected\')">Reject</button></p>').join('')+'</div><div class="dash-card"><h3>Delivery partner approvals</h3>'+partners.partners.map(x=>'<p>'+escapeHtml(x.name)+' · '+escapeHtml(x.phone)+' · '+x.status+' <button class="secondary" onclick="adminUpdate(\'delivery-partners\',\''+x.id+'\',\'active\')">Approve</button> <button class="secondary" onclick="adminUpdate(\'delivery-partners\',\''+x.id+'\',\'rejected\')">Reject</button></p>').join('')+'</div><div class="dash-card"><h3>Product moderation</h3>'+products.products.map(x=>'<p>'+escapeHtml(x.name)+' · '+escapeHtml(x.store_name)+' · '+x.status+' <button class="secondary" onclick="adminUpdate(\'products\',\''+x.id+'\',\'active\')">Publish</button> <button class="secondary" onclick="adminUpdate(\'products\',\''+x.id+'\',\'rejected\')">Reject</button></p>').join('')+'</div><div class="dash-card"><h3>Order management</h3>'+orders.orders.map(x=>'<p>'+escapeHtml(x.order_number)+' · '+x.status+' · ₹'+(x.total_paise/100).toFixed(2)+' <select class="field" onchange="adminOrderStatus(\''+x.id+'\',this.value)"><option value="">Update status</option>'+['confirmed','packed','shipped','delivered','cancelled'].map(s=>'<option>'+s+'</option>').join('')+'</select></p>').join('')+'</div></div>'}
+async function adminUpdate(kind,id,status){try{await apiCall('/admin/'+kind+'/'+id,{method:'PATCH',body:JSON.stringify({status})});await adminDashboard(document.getElementById('partnerData'))}catch(e){alert(e.message)}}
+async function adminOrderStatus(id,status){if(!status)return;try{await apiCall('/admin/orders/'+id,{method:'PATCH',body:JSON.stringify({status})});await adminDashboard(document.getElementById('partnerData'))}catch(e){alert(e.message)}}
 document.getElementById('placeLabel').textContent='📍 '+locationName+'⌄';
 renderCats();renderFilters();renderProducts();renderCart();loadLiveProducts();
 </script>
