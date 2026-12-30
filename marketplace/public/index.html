@@ -78,7 +78,25 @@ async function accountDemo(){
 }
 
 function openPartner(){document.getElementById('partnerOverlay').classList.add('show');showPartner('seller',document.querySelector('.tab'))}
-function showPartner(type,btn){document.querySelectorAll('#partnerOverlay .tab').forEach(x=>x.classList.remove('active'));if(btn)btn.classList.add('active');document.getElementById('partnerContent').innerHTML=type==='seller'?'<div class="muted">SELLER WORKSPACE · SIGN IN PREVIEW</div><div class="dashboard-grid"><div class="dash-card"><h3>Seller sign in</h3><input class="field" placeholder="Registered email / mobile"><input class="field" type="password" placeholder="Password"><button class="primary" onclick="alert(\'Seller authentication is not yet connected to the live database.\')">Sign in</button><p>New seller? Registration and document verification will be enabled with backend setup.</p></div><div class="dash-card"><h3>Seller tools</h3><p>Product catalogue · Inventory & stock · Incoming orders · Sales reports · Commission statements · Payout requests · Store profile</p></div></div>':'<div class="muted">ADMIN WORKSPACE · SIGN IN PREVIEW</div><div class="dashboard-grid"><div class="dash-card"><h3>Admin sign in</h3><input class="field" placeholder="Admin login ID"><input class="field" type="password" placeholder="Password"><button class="primary" onclick="alert(\'Admin authentication is not yet connected to the live database.\')">Sign in</button></div><div class="dash-card"><h3>Marketplace controls</h3><p>Seller approvals · Customer accounts · Product moderation · All orders · Commission settings · Settlements & payouts · Coupons · Delivery zones · Reports</p></div></div><div class="stats"><div class="stat"><b>—</b><span>Total sellers</span></div><div class="stat"><b>—</b><span>Orders</span></div><div class="stat"><b>—</b><span>GMV</span></div><div class="stat"><b>—</b><span>Pending payouts</span></div></div>'}
+function showPartner(type,btn){
+ document.querySelectorAll("#partnerOverlay .tab").forEach(x=>x.classList.remove("active"));
+ if(btn)btn.classList.add("active");
+ document.getElementById("partnerContent").innerHTML='<div class="dash-card"><h3>'+(type==="seller"?"Seller login":"Admin login")+'</h3><label class="formlabel">Email</label><input class="field" id="partnerEmail" type="email" placeholder="Registered email"><label class="formlabel">Password</label><input class="field" id="partnerPassword" type="password" placeholder="Password"><button class="primary" onclick="partnerSignIn(\''+type+'\')">Sign in</button><p class="muted" id="partnerMsg"></p><pre id="partnerData" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px"></pre></div>';
+}
+async function partnerSignIn(type){
+ const msg=document.getElementById("partnerMsg"),out=document.getElementById("partnerData");
+ try{
+  const res=await fetch("/api/auth/login",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({email:document.getElementById("partnerEmail").value,password:document.getElementById("partnerPassword").value})});
+  const data=await res.json();if(!res.ok)throw new Error(data.error||"Login failed");
+  const meRes=await fetch("/api/me",{credentials:"same-origin"}),me=await meRes.json();
+  if(me.user.role!==type)throw new Error("This account does not have "+type+" access.");
+  if(me.user.status!=="active"){msg.textContent="Seller application is awaiting SIS admin approval.";return}
+  msg.textContent="Signed in as "+me.user.name;
+  const path=type==="admin"?"/admin/overview":"/seller/products";
+  const r=await fetch("/api"+path,{credentials:"same-origin"}),d=await r.json();if(!r.ok)throw new Error(d.error||"Could not load dashboard");
+  out.textContent=JSON.stringify(d,null,2);
+ }catch(e){msg.textContent=e.message}
+}
 function openPartner(){document.getElementById('partnerOverlay').classList.add('show');showPartner('seller',document.querySelector('#partnerOverlay .tab'))}
 document.getElementById('placeLabel').textContent='📍 '+locationName+'⌄';
 renderCats();renderFilters();renderProducts();renderCart();
