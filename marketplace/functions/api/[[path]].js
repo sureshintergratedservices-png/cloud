@@ -62,14 +62,13 @@ export async function onRequest({ request, env }) {
       const b = await request.json();
       const email = String(b.email || "").trim().toLowerCase(), name = String(b.name || "").trim(), password = String(b.password || ""), phone = String(b.phone || "").replace(/\D/g,"");
       const role = b.role === "seller" ? "seller" : "customer";
-      if (!/^\S+@\S+\.\S+$/.test(email) || name.length < 2 || password.length < 10 || (phone && phone.length !== 10)) return fail("Valid email, name, optional 10-digit phone and password (10+ characters) are required.");
+      const storeName = String(b.store_name || "").trim();
+      if (!/^\S+@\S+\.\S+$/.test(email) || name.length < 2 || password.length < 10 || (phone && phone.length !== 10) || (role === "seller" && storeName.length < 2)) return fail("Valid email, name, optional 10-digit phone, password (10+ characters), and seller store name are required.");
       const exists = await env.DB.prepare("SELECT id FROM users WHERE email=?").bind(email).first();
       if (exists) return fail("This email is already registered.", 409);
       const id = crypto.randomUUID(), pw = await hashPassword(password);
       await env.DB.prepare("INSERT INTO users(id,email,password_hash,name,phone,role,status) VALUES(?,?,?,?,?,?,?)").bind(id,email,pw,name,phone || null,role,role === "seller" ? "pending" : "active").run();
       if (role === "seller") {
-        const storeName = String(b.store_name || "").trim();
-        if (storeName.length < 2) return fail("Store name is required for seller registration.");
         const slug = storeName.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,40) + "-" + id.slice(0,6);
         await env.DB.prepare("INSERT INTO stores(id,owner_id,name,slug,description) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),id,storeName,slug,String(b.store_description || "").slice(0,500)).run();
       }
