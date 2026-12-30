@@ -155,15 +155,15 @@ export async function onRequest({ request, env }) {
       if(existing&&(existing.role!=="customer"))return fail("This email belongs to a partner/admin account. Use the partner login.",403);
       if(existing&&(existing.status==="suspended"||existing.status==="blocked"))return fail("This customer account is disabled. Contact SIS support.",403);
       if(!existing&&(name.length<2||phone.length!==10))return fail("For a new customer, enter your full name and 10-digit mobile number.");
-      if(!env.SIS_CUSTOMER_OTP_SCRIPT_URL||!env.SIS_CUSTOMER_OTP_SECRET)return fail("Customer Gmail OTP sender is not configured yet. SIS setup is required.",503);
+      if(!env.SIS_ADMIN_OTP_SCRIPT_URL||!env.SIS_ADMIN_OTP_SECRET)return fail("Customer Gmail OTP sender is not configured yet. SIS setup is required.",503);
       const now=Math.floor(Date.now()/1000),prior=await env.DB.prepare("SELECT last_sent_at FROM customer_login_otps WHERE email=?").bind(email).first();
       if(prior&&now-Number(prior.last_sent_at)<60)return fail("Please wait 60 seconds before requesting another OTP.",429);
       const otp=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,"0");
-      const response=await fetch(env.SIS_CUSTOMER_OTP_SCRIPT_URL,{method:"POST",redirect:"follow",headers:{"content-type":"application/json"},body:JSON.stringify({secret:env.SIS_CUSTOMER_OTP_SECRET,to:email,email,otp,purpose:"customer_login",name:existing?undefined:name})});
+      const response=await fetch(env.SIS_ADMIN_OTP_SCRIPT_URL,{method:"POST",redirect:"follow",headers:{"content-type":"application/json"},body:JSON.stringify({secret:env.SIS_ADMIN_OTP_SECRET,to:email,email,otp,purpose:"customer_login",name:existing?undefined:name})});
       if(!response.ok)return fail("Customer email service returned HTTP "+response.status+". Check the Google Apps Script deployment.",502);
       const mailResult=await response.json().catch(()=>null);
       if(!mailResult||mailResult.ok!==true)return fail("Customer email service did not confirm delivery. "+String(mailResult?.error||mailResult?.message||"Invalid response").slice(0,180),502);
-      const digest=hex(await crypto.subtle.digest("SHA-256",enc.encode(email+":"+otp+":"+env.SIS_CUSTOMER_OTP_SECRET)));
+      const digest=hex(await crypto.subtle.digest("SHA-256",enc.encode(email+":"+otp+":"+env.SIS_ADMIN_OTP_SECRET)));
       await env.DB.prepare("INSERT INTO customer_login_otps(email,otp_hash,expires_at,attempts,last_sent_at,full_name,phone) VALUES(?,?,?,0,?,?,?) ON CONFLICT(email) DO UPDATE SET otp_hash=excluded.otp_hash,expires_at=excluded.expires_at,attempts=0,last_sent_at=excluded.last_sent_at,full_name=excluded.full_name,phone=excluded.phone").bind(email,digest,now+300,now,existing?null:name||null,existing?null:phone||null).run();
       return json({ok:true,message:"OTP sent to "+email+". It expires in 5 minutes."});
     }
@@ -173,7 +173,7 @@ export async function onRequest({ request, env }) {
       const row=await env.DB.prepare("SELECT otp_hash,expires_at,attempts,full_name,phone FROM customer_login_otps WHERE email=?").bind(email).first(),now=Math.floor(Date.now()/1000);
       if(!row||Number(row.expires_at)<now){await env.DB.prepare("DELETE FROM customer_login_otps WHERE email=?").bind(email).run();return fail("OTP expired. Request a new OTP.",401);}
       if(Number(row.attempts)>=5){await env.DB.prepare("DELETE FROM customer_login_otps WHERE email=?").bind(email).run();return fail("Too many incorrect attempts. Request a new OTP.",429);}
-      const digest=hex(await crypto.subtle.digest("SHA-256",enc.encode(email+":"+otp+":"+env.SIS_CUSTOMER_OTP_SECRET)));
+      const digest=hex(await crypto.subtle.digest("SHA-256",enc.encode(email+":"+otp+":"+env.SIS_ADMIN_OTP_SECRET)));
       if(digest!==row.otp_hash){await env.DB.prepare("UPDATE customer_login_otps SET attempts=attempts+1 WHERE email=?").bind(email).run();return fail("Incorrect OTP. Please try again.",401);}
       let user=await env.DB.prepare("SELECT id,email,name,phone,role,status FROM users WHERE email=?").bind(email).first();
       if(!user){
