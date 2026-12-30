@@ -230,6 +230,56 @@ export async function onRequest({ request, env }) {
     if (path.startsWith("/api/admin/orders/") && request.method === "PATCH") {
       await requireRole(request,env,["admin"]);const id=path.split("/").pop(),b=await request.json(),status=String(b.status||"");if(!["confirmed","packed","shipped","delivered","cancelled","refunded"].includes(status))return fail("Invalid order status.");await env.DB.prepare("UPDATE orders SET status=? WHERE id=?").bind(status,id).run();return json({ok:true});
     }
+    if (path === "/api/admin/customers" && request.method === "GET") {
+      await requireRole(request,env,["admin"]);
+      const rows=await env.DB.prepare("SELECT id,name,email,phone,status,created_at FROM users WHERE role='customer' ORDER BY created_at DESC LIMIT 500").all();
+      return json({customers:rows.results||[]});
+    }
+    if (path.startsWith("/api/admin/customers/") && request.method === "PATCH") {
+      await requireRole(request,env,["admin"]);
+      const id=path.split("/").pop(),b=await request.json(),status=String(b.status||"");
+      if(!["active","suspended","blocked"].includes(status))return fail("Invalid customer status.");
+      await env.DB.batch([env.DB.prepare("UPDATE users SET status=? WHERE id=? AND role='customer'").bind(status,id),env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(id)]);
+      return json({ok:true});
+    }
+    if (path === "/api/admin/categories" && request.method === "GET") {
+      await requireRole(request,env,["admin"]);
+      const rows=await env.DB.prepare("SELECT c.id,c.name,c.slug,c.icon,COUNT(p.id) AS product_count FROM categories c LEFT JOIN products p ON p.category_id=c.id GROUP BY c.id ORDER BY c.name").all();
+      return json({categories:rows.results||[]});
+    }
+    if (path === "/api/admin/categories" && request.method === "POST") {
+      await requireRole(request,env,["admin"]);
+      const b=await request.json(),name=String(b.name||"").trim(),icon=String(b.icon||"").trim().slice(0,16);
+      if(name.length<2||name.length>60)return fail("Category name must be 2 to 60 characters.");
+      const slug=name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,50);
+      if(!slug)return fail("Use a category name containing letters or numbers.");
+      const id=crypto.randomUUID();
+      try{await env.DB.prepare("INSERT INTO categories(id,name,slug,icon) VALUES(?,?,?,?)").bind(id,name,slug,icon||null).run();}catch(e){return fail("Category name already exists or could not be saved.",409);}
+      return json({ok:true,id},201);
+    }
+    if (path.startsWith("/api/admin/categories/") && request.method === "PATCH") {
+      await requireRole(request,env,["admin"]);
+      const id=path.split("/").pop(),b=await request.json(),name=String(b.name||"").trim(),icon=String(b.icon||"").trim().slice(0,16);
+      if(name.length<2||name.length>60)return fail("Category name must be 2 to 60 characters.");
+      const slug=name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,50);
+      try{await env.DB.prepare("UPDATE categories SET name=?,slug=?,icon=? WHERE id=?").bind(name,slug,icon||null,id).run();}catch(e){return fail("Category name already exists or could not be saved.",409);}
+      return json({ok:true});
+    }
+    if (path.startsWith("/api/admin/categories/") && request.method === "DELETE") {
+      await requireRole(request,env,["admin"]);
+      const id=path.split("/").pop();
+      await env.DB.batch([env.DB.prepare("UPDATE products SET category_id=NULL WHERE category_id=?").bind(id),env.DB.prepare("DELETE FROM categories WHERE id=?").bind(id)]);
+      return json({ok:true});
+    }
+    if (path === "/api/admin/analytics" && request.method === "GET") {
+      await requireRole(request,env,["admin"]);
+      const [daily,top,stores]=await Promise.all([
+        env.DB.prepare("SELECT date(created_at) AS day,COUNT(*) AS orders,COALESCE(SUM(total_paise),0) AS sales_paise FROM orders WHERE status!='cancelled' AND created_at>=date('now','-13 days') GROUP BY date(created_at) ORDER BY day DESC").all(),
+        env.DB.prepare("SELECT p.name,SUM(oi.quantity) AS units,COALESCE(SUM(oi.quantity*oi.unit_price_paise),0) AS sales_paise FROM order_items oi JOIN products p ON p.id=oi.product_id JOIN orders o ON o.id=oi.order_id WHERE o.status!='cancelled' GROUP BY p.id ORDER BY units DESC LIMIT 10").all(),
+        env.DB.prepare("SELECT s.name,COUNT(DISTINCT o.id) AS orders,COALESCE(SUM(oi.quantity*oi.unit_price_paise),0) AS sales_paise FROM stores s LEFT JOIN order_items oi ON oi.store_id=s.id LEFT JOIN orders o ON o.id=oi.order_id AND o.status!='cancelled' GROUP BY s.id ORDER BY sales_paise DESC LIMIT 10").all()
+      ]);
+      return json({daily:daily.results||[],top_products:top.results||[],top_stores:stores.results||[]});
+    }
     if (path === "/api/delivery/register" && request.method === "POST") {
       const b=await request.json(),name=String(b.name||"").trim(),email=String(b.email||"").trim().toLowerCase(),phone=String(b.phone||"").replace(/\D/g,""),password=String(b.password||""),vehicle=String(b.vehicle_type||"").trim(),number=String(b.vehicle_number||"").trim().toUpperCase();
       if(name.length<2||!/^\S+@\S+\.\S+$/.test(email)||phone.length!==10||password.length<10||!vehicle||number.length<4)return fail("Name, valid email, 10-digit phone, password (10+), vehicle type and registration number are required.");
