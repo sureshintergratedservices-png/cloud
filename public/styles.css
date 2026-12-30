@@ -86,3 +86,23 @@ body.seller-portal{background:#f4f7fb!important;color:#172b42!important}
 .seller-portal #subscription-pay-form button{width:100%}
 .seller-portal .account-foot{gap:14px}
 @media(max-width:560px){.seller-portal .seller-payment-qr{width:190px;height:190px}.seller-portal .top-actions{flex-wrap:wrap}}
+
+/* Seller compact single-column lead layout */
+.seller-portal .seller-section .lead-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.seller-portal .seller-lead-row{min-width:0;background:#fff;border:1px solid #dfe7ee;border-radius:10px;padding:10px 12px;box-shadow:0 2px 8px #17324d08;font-size:11px;line-height:1.35}
+.seller-portal .seller-lead-line{display:flex;align-items:center;gap:12px;white-space:nowrap;overflow-x:auto;padding-bottom:5px}
+.seller-portal .seller-lead-line>*{flex:0 0 auto}
+.seller-portal .lead-serial{color:#75869a;font-weight:700}
+.seller-portal .lead-customer{font-size:12px;color:#142f45}
+.seller-portal .lead-mobile{font-weight:750;text-decoration:none;color:#087f75}
+.seller-portal .lead-machine,.seller-portal .lead-location{color:#526579}
+.seller-portal .seller-lead-detail{display:flex;gap:14px;align-items:flex-start;white-space:nowrap;overflow-x:auto;color:#586a7c;padding:3px 0 7px}
+.seller-portal .seller-lead-detail b{color:#34495e}
+.seller-portal .seller-lead-edit summary{cursor:pointer;color:#087f75;font-size:11px;font-weight:750;padding:5px 0}
+.seller-portal .seller-lead-edit .form-grid{grid-template-columns:repeat(3,minmax(130px,1fr));gap:8px}
+.seller-portal .seller-lead-edit label{font-size:11px}
+.seller-portal .seller-lead-edit input,.seller-portal .seller-lead-edit select,.seller-portal .seller-lead-edit textarea{font-size:11px;padding:7px}
+.seller-portal .seller-lead-edit button{font-size:11px;padding:8px 12px}
+.seller-portal .seller-export-actions{display:flex;gap:7px;flex-wrap:wrap}
+.seller-portal .seller-export-actions button{font-size:11px;padding:9px 12px}
+@media(max-width:650px){.seller-portal .seller-lead-edit .form-grid{grid-template-columns:1fr 1fr}.seller-portal .seller-lead-detail{font-size:10px}.seller-portal .seller-lead-row{padding:8px}}
