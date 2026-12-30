@@ -214,12 +214,13 @@ function openOrders(){openCustomerPage('orders')}
 window.addEventListener('popstate',()=>{const productView=document.getElementById('productDetailView');if(productView&&!productView.hidden){closeProductDetail(true);return}const view=document.getElementById('customerPageView'),detail=document.getElementById('customerOrderDetail');if(view&&!view.hidden&&detail&&!detail.hidden)showCustomerOrders(true);else if(view&&!view.hidden)closeCustomerPage(true);else if(location.hash==='#my-account'||location.hash==='#my-orders')openCustomerPage(location.hash==='#my-orders'?'orders':'account',false)});
 async function sendCustomerOtp(){
  const msg=document.getElementById('accountMsg'),btn=document.getElementById('sendCustomerOtpBtn');try{
- const email=document.getElementById('accountEmail').value.trim().toLowerCase(),name=document.getElementById('accountName').value.trim(),phone=document.getElementById('accountPhone').value.replace(/\D/g,'');
- if(!/^\S+@\S+\.\S+$/.test(email))throw new Error('Please enter a valid Gmail/email address.');
+ const email=document.getElementById('accountEmail').value.trim().toLowerCase(),name=document.getElementById('accountName').value.trim(),phone=document.getElementById('accountPhone').value.replace(/\D/g,''),tracking=!document.getElementById('trackOrderField').hidden,orderNo=(document.getElementById('trackOrderNumber').value||'').trim().toUpperCase();
+ if(tracking&&!/^SIS[A-Z0-9-]{5,24}$/.test(orderNo))throw new Error('Please enter your SIS Order ID.');
+ if(!/^\S+@\S+\.\S+$/.test(email))throw new Error('Please enter the registered email address.');
  btn.disabled=true;btn.textContent='Sending OTP…';
  const r=await fetch('/api/customer/otp/send',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({email,name,phone})}),d=await r.json();if(!r.ok)throw new Error(d.error||'Could not send OTP.');
- document.getElementById('customerOtpStep').hidden=false;document.getElementById('accountOtp').focus();msg.textContent=d.message||'OTP sent. Check your email inbox and spam folder.';btn.textContent='Resend OTP';
- }catch(e){msg.textContent=e.message;btn.textContent='Send Login OTP';}finally{btn.disabled=false}
+ document.getElementById('customerOtpStep').hidden=false;document.getElementById('accountOtp').focus();msg.textContent=d.message||'OTP sent. Check your email inbox and spam folder.';btn.textContent=tracking?'Resend Tracking OTP':'Resend OTP';
+ }catch(e){msg.textContent=e.message;btn.textContent=document.getElementById('trackOrderField').hidden?'Send Login OTP':'Send Tracking OTP';}finally{btn.disabled=false}
 }
 async function verifyCustomerOtp(){
  const msg=document.getElementById('accountMsg');try{
