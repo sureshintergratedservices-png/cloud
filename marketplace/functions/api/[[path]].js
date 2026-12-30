@@ -169,6 +169,60 @@ export async function onRequest({ request, env }) {
     if (path.startsWith("/api/admin/orders/") && request.method === "PATCH") {
       await requireRole(request,env,["admin"]);const id=path.split("/").pop(),b=await request.json(),status=String(b.status||"");if(!["confirmed","packed","shipped","delivered","cancelled","refunded"].includes(status))return fail("Invalid order status.");await env.DB.prepare("UPDATE orders SET status=? WHERE id=?").bind(status,id).run();return json({ok:true});
     }
+    if (path === "/api/delivery/register" && request.method === "POST") {
+      const b=await request.json(),name=String(b.name||"").trim(),email=String(b.email||"").trim().toLowerCase(),phone=String(b.phone||"").replace(/\\D/g,""),password=String(b.password||""),vehicle=String(b.vehicle_type||"").trim(),number=String(b.vehicle_number||"").trim().toUpperCase();
+      if(name.length<2||!/^\\S+@\\S+\\.\\S+$/.test(email)||phone.length!==10||password.length<10||!vehicle||number.length<4)return fail("Name, valid email, 10-digit phone, password (10+), vehicle type and registration number are required.");
+      const exists=await env.DB.prepare("SELECT id FROM delivery_partners WHERE email=? OR phone=?").bind(email,phone).first();if(exists)return fail("Email or phone is already registered.",409);
+      await env.DB.prepare("INSERT INTO delivery_partners(id,name,email,phone,password_hash,vehicle_type,vehicle_number) VALUES(?,?,?,?,?,?,?)").bind(crypto.randomUUID(),name,email,phone,await hashPassword(password),vehicle,number).run();
+      return json({ok:true,message:"Delivery partner application submitted. SIS admin approval is pending."},201);
+    }
+    if (path === "/api/delivery/login" && request.method === "POST") {
+      const b=await request.json(),email=String(b.email||"").trim().toLowerCase(),password=String(b.password||"");
+      const p=await env.DB.prepare("SELECT id,email,password_hash,status FROM delivery_partners WHERE email=?").bind(email).first();
+      if(!p||!(await verifyPassword(password,p.password_hash)))return fail("Email or password is incorrect.",401);
+      if(p.status!=="active")return fail(p.status==="pending"?"Your application is awaiting SIS approval.":"Delivery partner account is not active.",403);
+      const token=hex(crypto.getRandomValues(new Uint8Array(32))),digest=hex(await crypto.subtle.digest("SHA-256",enc.encode(token))),expires=Math.floor(Date.now()/1000)+1209600;
+      await env.DB.prepare("INSERT INTO delivery_sessions(token_hash,partner_id,expires_at) VALUES(?,?,?)").bind(digest,p.id,expires).run();
+      return json({ok:true,message:"Delivery partner signed in."},200,{"set-cookie":`sis_delivery_session=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=1209600`});
+    }
+    if (path === "/api/delivery/logout" && request.method === "POST") {
+      const raw=(request.headers.get("cookie")||"").split(";").map(x=>x.trim()).find(x=>x.startsWith("sis_delivery_session="))?.slice(21);
+      if(raw){const d=hex(await crypto.subtle.digest("SHA-256",enc.encode(raw)));await env.DB.prepare("DELETE FROM delivery_sessions WHERE token_hash=?").bind(d).run();}
+      return json({ok:true},200,{"set-cookie":"sis_delivery_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0"});
+    }
+    const deliveryRaw=(request.headers.get("cookie")||"").split(";").map(x=>x.trim()).find(x=>x.startsWith("sis_delivery_session="))?.slice(21);
+    let deliveryUser=null;
+    if(deliveryRaw){const digest=hex(await crypto.subtle.digest("SHA-256",enc.encode(deliveryRaw)));deliveryUser=await env.DB.prepare("SELECT p.id,p.name,p.email,p.phone,p.vehicle_type,p.vehicle_number,p.status FROM delivery_sessions x JOIN delivery_partners p ON p.id=x.partner_id WHERE x.token_hash=? AND x.expires_at>?").bind(digest,Math.floor(Date.now()/1000)).first();}
+    if(path==="/api/delivery/me"&&request.method==="GET"){if(!deliveryUser)return fail("Please sign in as a delivery partner.",401);return json({partner:deliveryUser});}
+    if(path==="/api/delivery/orders"&&request.method==="GET"){
+      if(!deliveryUser)return fail("Please sign in as a delivery partner.",401);
+      const rows=await env.DB.prepare("SELECT o.id,o.order_number,o.status,o.total_paise,o.address_json,o.created_at,od.status AS delivery_status,od.fee_paise FROM orders o LEFT JOIN order_deliveries od ON od.order_id=o.id WHERE (od.partner_id=? AND od.status NOT IN ('delivered','cancelled')) OR (od.id IS NULL AND o.status IN ('confirmed','packed')) ORDER BY o.created_at ASC LIMIT 100").bind(deliveryUser.id).all();
+      return json({orders:rows.results||[]});
+    }
+    if(path.startsWith("/api/delivery/orders/")&&request.method==="PATCH"){
+      if(!deliveryUser)return fail("Please sign in as a delivery partner.",401);
+      const id=path.split("/").pop(),b=await request.json(),status=String(b.status||"");
+      if(!["accepted","picked_up","on_the_way","delivered"].includes(status))return fail("Invalid delivery status.");
+      const current=await env.DB.prepare("SELECT id,partner_id,status FROM order_deliveries WHERE order_id=?").bind(id).first();
+      if(!current&&status==="accepted"){
+        const eligible=await env.DB.prepare("SELECT id FROM orders WHERE id=? AND status IN ('confirmed','packed')").bind(id).first();if(!eligible)return fail("Order is no longer available.",409);
+        await env.DB.prepare("INSERT INTO order_deliveries(id,order_id,partner_id,status,fee_paise) VALUES(?,?,?,'accepted',3000)").bind(crypto.randomUUID(),id,deliveryUser.id).run();
+      }else{
+        if(!current||current.partner_id!==deliveryUser.id)return fail("This order is not assigned to you.",403);
+        const allowed={accepted:["picked_up"],picked_up:["on_the_way"],on_the_way:["delivered"]};
+        if(!(allowed[current.status]||[]).includes(status))return fail("Invalid delivery status transition.",409);
+        await env.DB.prepare("UPDATE order_deliveries SET status=?,updated_at=CURRENT_TIMESTAMP WHERE order_id=? AND partner_id=?").bind(status,id,deliveryUser.id).run();
+      }
+      if(status==="delivered")await env.DB.prepare("UPDATE orders SET status='delivered' WHERE id=?").bind(id).run();
+      return json({ok:true,status});
+    }
+    if(path==="/api/admin/delivery-partners"&&request.method==="GET"){
+      await requireRole(request,env,["admin"]);const rows=await env.DB.prepare("SELECT id,name,email,phone,vehicle_type,vehicle_number,status,created_at FROM delivery_partners ORDER BY created_at DESC").all();return json({partners:rows.results||[]});
+    }
+    if(path.startsWith("/api/admin/delivery-partners/")&&request.method==="PATCH"){
+      await requireRole(request,env,["admin"]);const id=path.split("/").pop(),b=await request.json(),status=String(b.status||"");if(!["active","rejected","suspended"].includes(status))return fail("Invalid partner status.");
+      await env.DB.prepare("UPDATE delivery_partners SET status=? WHERE id=?").bind(status,id).run();return json({ok:true});
+    }
     return fail("API route not found.",404);
   } catch (e) {
     if(e.message==="AUTH")return fail("Please sign in.",401);
