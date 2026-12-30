@@ -131,12 +131,22 @@ export async function onRequest({ request, env }) {
       const exists = await env.DB.prepare("SELECT id FROM users WHERE email=?").bind(email).first();
       if (exists) return fail("This email is already registered.", 409);
       const id = crypto.randomUUID(), pw = await hashPassword(password);
-      await env.DB.prepare("INSERT INTO users(id,email,password_hash,name,phone,role,status) VALUES(?,?,?,?,?,?,?)").bind(id,email,pw,name,phone || null,role,role === "seller" ? "pending" : "active").run();
-      if (role === "seller") {
-        const slug = storeName.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,40) + "-" + id.slice(0,6);
-        await env.DB.prepare("INSERT INTO stores(id,owner_id,name,slug,description) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),id,storeName,slug,String(b.store_description || "").slice(0,500)).run();
+      try {
+        await env.DB.prepare("INSERT INTO users(id,email,password_hash,name,phone,role,status) VALUES(?,?,?,?,?,?,?)").bind(id,email,pw,name,phone || null,role,role === "seller" ? "pending" : "active").run();
+        if (role === "seller") {
+          const slug = storeName.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,40) + "-" + id.slice(0,6);
+          await env.DB.prepare("INSERT INTO stores(id,owner_id,name,slug,description) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),id,storeName,slug,String(b.store_description || "").slice(0,500)).run();
+          return json({ ok:true, message:"Seller application submitted. Admin approval is pending." },201);
+        }
+        const token=hex(crypto.getRandomValues(new Uint8Array(32))),digest=hex(await crypto.subtle.digest("SHA-256",enc.encode(token))),expires=Math.floor(Date.now()/1000)+1209600;
+        await env.DB.prepare("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)").bind(digest,id,expires).run();
+        return json({ok:true,message:"Customer account created and signed in.",user:{id,email,name,phone:phone||null,role:"customer",status:"active"}},201,{"set-cookie":cookie(token)});
+      } catch(e) {
+        const duplicate=await env.DB.prepare("SELECT id FROM users WHERE email=?").bind(email).first().catch(()=>null);
+        if(duplicate)return fail("This email is already registered. Please sign in instead.",409);
+        console.error(JSON.stringify({message:"Customer registration failed",error:String(e)}));
+        return fail("We could not create your account right now. Please check your details and try again.",500);
       }
-      return json({ ok:true, message: role === "seller" ? "Seller application submitted. Admin approval is pending." : "Customer account created. Please sign in." }, 201);
     }
     if (path === "/api/auth/login" && request.method === "POST") {
       const b = await request.json(), email = String(b.email || "").trim().toLowerCase(), password = String(b.password || "");
