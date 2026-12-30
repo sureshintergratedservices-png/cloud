@@ -275,6 +275,21 @@ export async function onRequest({ request, env }) {
       try{await env.DB.batch(statements);}catch(e){for(const x of reserved)await env.DB.prepare("UPDATE products SET stock=stock+? WHERE id=?").bind(x.qty,x.p.id).run();console.error(JSON.stringify({message:"order batch failed",error:String(e)}));return fail("Could not place order. Please retry.",409);}
       return json({ok:true,order_number:orderNumber,total_paise:subtotal,status:"placed",payment:"cash_on_delivery"},201);
     }
+    if(path.startsWith("/api/orders/")&&path.endsWith("/delivery-otp")&&request.method==="POST"){
+      const u=await requireRole(request,env,["customer"]),id=path.split("/")[3],order=await env.DB.prepare("SELECT o.id,o.status,od.status AS delivery_status FROM orders o JOIN order_deliveries od ON od.order_id=o.id WHERE o.id=? AND o.customer_id=?").bind(id,u.id).first();
+      if(!order)return fail("Order or assigned delivery not found.",404);if(["delivered","cancelled"].includes(order.delivery_status))return fail("This delivery is already closed.",409);
+      const bytes=crypto.getRandomValues(new Uint8Array(4)),otp=String(((bytes[0]<<24)|(bytes[1]<<16)|(bytes[2]<<8)|bytes[3])>>>0).slice(-6).padStart(6,"0"),digest=hex(await crypto.subtle.digest("SHA-256",enc.encode(otp))),expires=Math.floor(Date.now()/1000)+7200;
+      await env.DB.prepare("UPDATE order_deliveries SET delivery_otp_hash=?,delivery_otp_expires_at=?,delivery_otp_attempts=0 WHERE order_id=?").bind(digest,expires,id).run();
+      return json({ok:true,otp,expires_at:expires,message:"Share this OTP with your delivery partner only when they reach you."});
+    }
+    if(path.startsWith("/api/orders/")&&path.endsWith("/cancel")&&request.method==="POST"){
+      const u=await requireRole(request,env,["customer"]),id=path.split("/")[3],order=await env.DB.prepare("SELECT id,status FROM orders WHERE id=? AND customer_id=?").bind(id,u.id).first();
+      if(!order)return fail("Order not found.",404);if(order.status!=="placed")return fail("Orders can only be cancelled before the seller confirms them.",409);
+      const items=await env.DB.prepare("SELECT product_id,quantity FROM order_items WHERE order_id=?").bind(id).all();
+      const stmts=[env.DB.prepare("UPDATE orders SET status='cancelled' WHERE id=? AND customer_id=? AND status='placed'").bind(id,u.id),env.DB.prepare("UPDATE order_items SET status='cancelled' WHERE order_id=? AND status='placed'").bind(id)];
+      for(const x of items.results||[])stmts.push(env.DB.prepare("UPDATE products SET stock=stock+? WHERE id=?").bind(x.quantity,x.product_id));
+      await env.DB.batch(stmts);return json({ok:true,message:"Order cancelled. Stock has been restored."});
+    }
     if (path === "/api/orders" && request.method === "GET") {
       const u=await requireRole(request,env,["customer"]);const rows=await env.DB.prepare("SELECT o.id,o.order_number,o.status,o.total_paise,o.created_at,o.address_json,od.status AS delivery_status,dp.name AS delivery_partner_name,dp.phone AS delivery_partner_phone,dl.latitude AS delivery_latitude,dl.longitude AS delivery_longitude,dl.updated_at AS location_updated_at,COALESCE((SELECT json_group_array(json_object('product_id',oi.product_id,'name',p.name,'quantity',oi.quantity,'price_paise',oi.unit_price_paise)) FROM order_items oi JOIN products p ON p.id=oi.product_id WHERE oi.order_id=o.id),'[]') AS items_json FROM orders o LEFT JOIN order_deliveries od ON od.order_id=o.id LEFT JOIN delivery_partners dp ON dp.id=od.partner_id LEFT JOIN delivery_locations dl ON dl.order_id=o.id WHERE o.customer_id=? ORDER BY o.created_at DESC LIMIT 50").bind(u.id).all();return json({orders:rows.results||[]});
     }
@@ -324,7 +339,18 @@ export async function onRequest({ request, env }) {
       const r=await env.DB.prepare("UPDATE products SET price_paise=?,mrp_paise=?,stock=? WHERE id=?").bind(price,mrp,stock,id).run();if(!r.meta?.changes)return fail("Product not found.",404);return json({ok:true,message:"Product price and stock updated."});
     }
     if (path === "/api/admin/orders" && request.method === "GET") {
-      await requireRole(request,env,["admin"]);const rows=await env.DB.prepare("SELECT o.id,o.order_number,o.status,o.total_paise,o.payment_status,o.created_at,u.name AS customer_name,u.phone FROM orders o JOIN users u ON u.id=o.customer_id ORDER BY o.created_at DESC LIMIT 200").all();return json({orders:rows.results||[]});
+      await requireRole(request,env,["admin"]);const rows=await env.DB.prepare("SELECT o.id,o.order_number,o.status,o.total_paise,o.payment_status,o.created_at,o.address_json,u.name AS customer_name,u.phone,od.status AS delivery_status,od.partner_id,dp.name AS delivery_partner_name,dp.phone AS delivery_partner_phone FROM orders o JOIN users u ON u.id=o.customer_id LEFT JOIN order_deliveries od ON od.order_id=o.id LEFT JOIN delivery_partners dp ON dp.id=od.partner_id ORDER BY o.created_at DESC LIMIT 200").all();return json({orders:rows.results||[]});
+    }
+    if(path.startsWith("/api/admin/orders/")&&path.endsWith("/assign")&&request.method==="POST"){
+      await requireRole(request,env,["admin"]);const parts=path.split("/"),id=parts[parts.length-2],b=await request.json(),partnerId=String(b.partner_id||"");
+      if(!partnerId)return fail("Select an active delivery partner.");
+      const partner=await env.DB.prepare("SELECT id FROM delivery_partners WHERE id=? AND status='active'").bind(partnerId).first();if(!partner)return fail("Delivery partner is not active.",409);
+      const order=await env.DB.prepare("SELECT id,status FROM orders WHERE id=?").bind(id).first();if(!order)return fail("Order not found.",404);if(!["confirmed","packed","shipped"].includes(order.status))return fail("Only confirmed or packed orders can be assigned.",409);
+      const existing=await env.DB.prepare("SELECT partner_id,status FROM order_deliveries WHERE order_id=?").bind(id).first();
+      if(existing&&existing.status!=="assigned")return fail("This delivery is already accepted or in progress; reassignment is locked.",409);
+      if(existing)await env.DB.prepare("UPDATE order_deliveries SET partner_id=?,updated_at=CURRENT_TIMESTAMP WHERE order_id=? AND status='assigned'").bind(partnerId,id).run();
+      else await env.DB.prepare("INSERT INTO order_deliveries(id,order_id,partner_id,status,fee_paise) VALUES(?,?,?,'assigned',0)").bind(crypto.randomUUID(),id,partnerId).run();
+      return json({ok:true,message:"Delivery partner assigned."});
     }
     if (path.startsWith("/api/admin/orders/") && request.method === "PATCH") {
       await requireRole(request,env,["admin"]);const id=path.split("/").pop(),b=await request.json(),status=String(b.status||"");if(!["confirmed","packed","shipped","delivered","cancelled","refunded"].includes(status))return fail("Invalid order status.");await env.DB.prepare("UPDATE orders SET status=? WHERE id=?").bind(status,id).run();return json({ok:true});
@@ -428,15 +454,26 @@ export async function onRequest({ request, env }) {
       if(!deliveryUser)return fail("Please sign in as a delivery partner.",401);
       const id=path.split("/").pop(),b=await request.json(),status=String(b.status||"");
       if(!["accepted","picked_up","on_the_way","delivered"].includes(status))return fail("Invalid delivery status.");
-      const current=await env.DB.prepare("SELECT id,partner_id,status FROM order_deliveries WHERE order_id=?").bind(id).first();
+      const current=await env.DB.prepare("SELECT id,partner_id,status,delivery_otp_hash,delivery_otp_expires_at,delivery_otp_attempts FROM order_deliveries WHERE order_id=?").bind(id).first();
       if(!current&&status==="accepted"){
         const eligible=await env.DB.prepare("SELECT id FROM orders WHERE id=? AND status IN ('confirmed','packed')").bind(id).first();if(!eligible)return fail("Order is no longer available.",409);
-        try{await env.DB.prepare("INSERT INTO order_deliveries(id,order_id,partner_id,status,fee_paise) VALUES(?,?,?,'accepted',3000)").bind(crypto.randomUUID(),id,deliveryUser.id).run();}catch(e){return fail("This order was just accepted by another delivery partner. Refresh your jobs.",409);}
+        try{await env.DB.prepare("INSERT INTO order_deliveries(id,order_id,partner_id,status,fee_paise) VALUES(?,?,?,'accepted',0)").bind(crypto.randomUUID(),id,deliveryUser.id).run();}catch(e){return fail("This order was just accepted by another delivery partner. Refresh your jobs.",409);}
       }else{
         if(!current||current.partner_id!==deliveryUser.id)return fail("This order is not assigned to you.",403);
-        const allowed={accepted:["picked_up"],picked_up:["on_the_way"],on_the_way:["delivered"]};
-        if(!(allowed[current.status]||[]).includes(status))return fail("Invalid delivery status transition.",409);
-        await env.DB.prepare("UPDATE order_deliveries SET status=?,updated_at=CURRENT_TIMESTAMP WHERE order_id=? AND partner_id=?").bind(status,id,deliveryUser.id).run();
+        if(current.status==="assigned"&&status==="accepted"){await env.DB.prepare("UPDATE order_deliveries SET status='accepted',updated_at=CURRENT_TIMESTAMP WHERE order_id=? AND partner_id=? AND status='assigned'").bind(id,deliveryUser.id).run();}
+        else{
+          const allowed={accepted:["picked_up"],picked_up:["on_the_way"],on_the_way:["delivered"]};
+          if(!(allowed[current.status]||[]).includes(status))return fail("Invalid delivery status transition.",409);
+          if(status==="delivered"){
+            const otp=String(b.otp||"").replace(/\D/g,"");
+            if(otp.length!==6)return fail("Ask the customer for the 6-digit delivery OTP.");
+            if(!current.delivery_otp_hash||!current.delivery_otp_expires_at||current.delivery_otp_expires_at<Math.floor(Date.now()/1000))return fail("Delivery OTP is missing or expired. Ask the customer to generate a new OTP.");
+            if((current.delivery_otp_attempts||0)>=5)return fail("Too many incorrect OTP attempts. Ask SIS support for help.",429);
+            const digest=hex(await crypto.subtle.digest("SHA-256",enc.encode(otp)));
+            if(digest!==current.delivery_otp_hash){await env.DB.prepare("UPDATE order_deliveries SET delivery_otp_attempts=delivery_otp_attempts+1 WHERE order_id=?").bind(id).run();return fail("Incorrect delivery OTP.",401);}
+            await env.DB.prepare("UPDATE order_deliveries SET status='delivered',delivery_otp_hash=NULL,delivery_otp_expires_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE order_id=? AND partner_id=?").bind(id,deliveryUser.id).run();
+          }else await env.DB.prepare("UPDATE order_deliveries SET status=?,updated_at=CURRENT_TIMESTAMP WHERE order_id=? AND partner_id=?").bind(status,id,deliveryUser.id).run();
+        }
       }
       if(status==="delivered")await env.DB.prepare("UPDATE orders SET status='delivered' WHERE id=?").bind(id).run();
       return json({ok:true,status});
