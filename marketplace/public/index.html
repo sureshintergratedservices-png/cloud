@@ -62,7 +62,7 @@ function startCheckout(){if(!cartCount()){document.getElementById('cartMsg').tex
 async function placeDemoOrder(){
  const addr=document.getElementById("address").value.trim(),phone=document.getElementById("phone").value.trim(),msg=document.getElementById("checkoutMsg");
  if(addr.length<8){msg.textContent="Please enter a complete delivery address.";return}
- if(!/^\\d{10}$/.test(phone)){msg.textContent="Please enter a valid 10-digit phone number.";return}
+ if(!/^\d{10}$/.test(phone)){msg.textContent="Please enter a valid 10-digit phone number.";return}
  try{
   const meRes=await fetch("/api/me",{credentials:"same-origin"});if(!meRes.ok){msg.textContent="Please sign in with a customer account first.";openAccount();return}
   const me=await meRes.json();if(me.user.role!=="customer"){msg.textContent="Please sign in with a customer account.";openAccount();return}
