@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102a43"><title>SIS Admin Portal</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header><div class="brand">SIS <span>B2B</span></div><div id="session-area"></div></header>
+  <main>
+    <section id="login-view" class="panel narrow">
+      <p class="eyebrow">SURESH INTEGRATED SERVICES</p><h1>Welcome to SIS B2B</h1><p class="muted">Secure lead marketplace</p>
+      <form id="login-form" onsubmit="event.preventDefault(); return false;"><label>Registered Gmail<input name="email" type="email" autocomplete="email" required></label><button type="button" id="request-otp">Get OTP</button><p id="login-error" class="error"></p><label>6-Digit OTP<input name="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"></label><button type="button" id="verify-otp">Verify & Login</button><button type="button" class="secondary" id="resend-otp">Resend OTP</button></form>
+      <p class="small muted">Only registered and active SIS accounts can log in using Gmail OTP.</p>
+    </section>
+    <section id="app-view" hidden>
+      <div class="welcome"><div><p class="eyebrow">DASHBOARD</p><h1 id="hello">Welcome</h1><p class="muted" id="role-label"></p></div><button class="secondary" id="refresh">Refresh</button></div>
+      <div id="stats" class="stats"></div>
+      <div id="admin-area" hidden>
+        <div class="columns">
+          <section class="panel"><h2>Create Seller</h2><form id="seller-form" class="form-grid"><label>Seller / Company Name<input name="name" required></label><label>Mobile<input name="mobile"></label><label>Login ID<input name="loginId" required></label><label>Seller Gmail<input name="email" type="email" required></label><button>Create Seller</button></form><p class="muted small">Seller can log in using their registered Gmail and OTP.</p></section>
+          <section class="panel"><h2>Add New Lead</h2><form id="lead-form" class="form-grid"><label>Customer Name<input name="customerName" required></label><label>Mobile<input name="mobile" required></label><label>City<input name="city" required></label><label>Category<input name="category" placeholder="Paper Plate Machine" required></label><label>Requirement<textarea name="requirement" required></textarea></label><label>Lead Price (₹)<input name="price" type="number" min="1" step="1" required></label><label>Notes (optional)<textarea name="notes"></textarea></label><label class="check"><input type="checkbox" name="consent" required> Customer has agreed to share their contact details with selected sellers.</label><label>Assign to sellers<select name="sellerIds" id="seller-select" multiple required></select></label><button>Add Lead & Assign</button></form></section>
+        </div>
+        <section class="panel" id="payment-settings-panel"><h2>Payment Settings</h2><p class="muted">Yahan se seller ke payment UPI ID aur QR code ko kabhi bhi update kar sakte ho.</p><form id="payment-settings-form" class="form-grid"><label>UPI ID<input name="upiId" placeholder="yourname@bank" maxlength="120"></label><label>Payee / Account Name<input name="payeeName" placeholder="SURESH INTEGRATED SERVICES" maxlength="120"></label><label>Payment Instructions<input name="instructions" placeholder="Pay exact amount and submit UTR" maxlength="500"></label><label>Upload UPI QR (PNG/JPG/WEBP, max 300 KB)<input name="qrFile" type="file" accept="image/png,image/jpeg,image/webp"></label><div><img id="payment-qr-preview" alt="Payment QR preview" hidden style="width:180px;height:180px;object-fit:contain;border:1px solid #ddd;border-radius:8px"><button type="button" class="secondary" id="clear-payment-qr">Remove QR</button></div><button type="submit">Save Payment Settings</button></form><p id="payment-settings-note" class="muted small"></p></section>
+        <section class="panel"><h2>Bulk Lead Import · Excel / Paste</h2><p class="muted">Excel (.xlsx/.xls), CSV, ya direct Excel se copy karke paste karo. Header columns: Serial Number, Name, Contact Number, State, City, Remark, Budget, Machine Type, Date.</p><form id="bulk-lead-form" class="form-grid"><label>Upload Excel / CSV<input id="lead-file" type="file" accept=".xlsx,.xls,.csv,.tsv,text/csv,text/tab-separated-values"></label><label>Ya Excel rows yahan paste karo<textarea id="lead-paste" rows="6" placeholder="Serial Number&#9;Name&#9;Contact Number&#9;State&#9;City&#9;Remark&#10;1&#9;Ramesh&#9;9876543210&#9;Bihar&#9;Darbhanga&#9;Paper plate machine chahiye"></textarea></label><label>Assign imported leads to sellers<select id="bulk-seller-select" multiple required></select></label><label class="check"><input id="bulk-consent" type="checkbox" required> I confirm customers have consented to sharing their contact details with selected sellers.</label><div><button type="submit">Import & Assign Leads</button><button type="button" class="secondary" id="download-template">Download Excel Template</button></div></form><p id="bulk-result" class="muted small"></p></section><section class="panel"><h2>Seller Accounts</h2><div id="seller-list" class="table-wrap"></div></section>
+        <section class="panel"><h2>Seller Subscription Plans & Manual Activation</h2><p class="muted">Har seller ka rate aur lead limit set karo. Cash milne par Activate Cash button se turant validity start hogi.</p><div id="plan-list" class="table-wrap"></div></section><section class="panel"><h2>Subscription Payment Verification</h2><div id="subscription-payment-list" class="table-wrap"></div></section><section class="panel"><h2>Subscription History</h2><div id="subscription-history" class="table-wrap"></div></section><section class="panel"><h2>Legacy Per-Lead Payment History</h2><div id="payment-list" class="table-wrap"></div></section>
+      </div>
+      <div id="seller-area" hidden>
+        <section class="panel"><h2>My Assigned Leads</h2><p class="muted">Only leads assigned to your account are shown. Customer contact details unlock after admin verifies your payment.</p><div id="my-leads" class="lead-grid"></div></section>
+        <section class="panel"><h2>My Payment History</h2><div id="my-payments" class="table-wrap"></div></section>
+      </div>
+      <section class="panel" id="password-panel" hidden><h2 id="password-title">Change Password</h2><p id="password-required" class="muted" hidden>For security, you must change your temporary password before opening the dashboard.</p><form id="password-form" class="form-grid"><label>Current Password<input name="currentPassword" type="password" required></label><label>New Password (12+ chars, upper/lowercase, number, symbol)<input name="newPassword" type="password" minlength="12" required></label><button>Update Password</button></form></section>
+      <p id="notice" role="status" class="notice"></p>
+    </section>
+  </main>
+  <footer>© SURESH INTEGRATED SERVICES · SIS B2B</footer>
+  <script>window.SIS_login = window.SIS_login || async function(){ throw new Error("Dashboard script did not load. Please refresh the page."); };</script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script><script src="/config.js?v=20261230-seller-cleanurl-fix1"></script><script src="/app.js?v=20261230-admin-route-fix2"></script>
+  <script>
+(function () {
+  document.addEventListener('click', async function (event) {
+    const btn = event.target.closest('#request-otp, #resend-otp, #verify-otp');
+    if (!btn) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const status = document.getElementById('login-error');
+    const email = document.querySelector('#login-form [name="email"]')?.value?.trim() || '';
+    const otp = document.querySelector('#login-form [name="otp"]')?.value?.trim() || '';
+    const verify = btn.id === 'verify-otp';
+    status.textContent = verify ? 'Verifying OTP...' : 'Requesting OTP...';
+    btn.disabled = true;
+    try {
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Registered Gmail sahi enter karo.');
+      if (verify && !/^\d{6}$/.test(otp)) throw new Error('6-digit OTP enter karo.');
+      const response = await fetch(verify ? '/api/verify-otp' : '/api/send-otp', {
+        method: 'POST', credentials: 'same-origin',
+        headers: {'Content-Type':'application/json','X-SIS-Portal':'admin'},
+        body: JSON.stringify(verify ? {email, otp} : {email})
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || ((verify ? 'Verification' : 'OTP request') + ' failed (' + response.status + ')'));
+      if (verify) {
+        status.textContent = 'Login successful. Opening dashboard...';
+        if (typeof window.SIS_login !== 'function') throw new Error('Dashboard login handler is not ready. Refresh once and try again.');
+        await window.SIS_login(data);
+      } else {
+        status.textContent = data.message || 'OTP request processed. Gmail inbox aur Spam check karo.';
+      }
+    } catch (error) {
+      status.textContent = (verify ? 'Login failed: ' : 'OTP failed: ') + (error.message || 'Please try again');
+    } finally {
+      btn.disabled = false;
+    }
+  }, true);
+})();
+</script>
+</body></html>
