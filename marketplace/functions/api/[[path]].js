@@ -44,6 +44,20 @@ export async function onRequest({ request, env }) {
       const rows = await env.DB.prepare("SELECT p.id,p.name,p.description,p.price_paise,p.mrp_paise,p.stock,p.image_url,c.name AS category,s.name AS seller,s.slug AS store_slug FROM products p JOIN stores s ON s.id=p.store_id LEFT JOIN categories c ON c.id=p.category_id WHERE p.status='active' AND s.status='active' AND p.stock>0 ORDER BY p.created_at DESC LIMIT 100").all();
       return json({ products: rows.results || [] });
     }
+    if (path === "/api/admin/bootstrap" && request.method === "POST") {
+      if (!env.SIS_ADMIN_BOOTSTRAP_KEY) return fail("Admin setup is not configured.",503);
+      const supplied=request.headers.get("x-sis-setup-key")||"";
+      const [a,b]=await Promise.all([crypto.subtle.digest("SHA-256",enc.encode(supplied)),crypto.subtle.digest("SHA-256",enc.encode(env.SIS_ADMIN_BOOTSTRAP_KEY))]);
+      const aa=new Uint8Array(a),bb=new Uint8Array(b);let diff=0;for(let i=0;i<aa.length;i++)diff|=aa[i]^bb[i];
+      if(diff!==0)return fail("Invalid setup key.",403);
+      const existing=await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role='admin'").first();
+      if(existing.n>0)return fail("Admin setup has already been completed.",409);
+      const bdy=await request.json(),email=String(bdy.email||"").trim().toLowerCase(),name=String(bdy.name||"SIS Administrator").trim(),password=String(bdy.password||"");
+      if(!/^\\S+@\\S+\\.\\S+$/.test(email)||name.length<2||password.length<12)return fail("Enter a valid email, name and password of at least 12 characters.");
+      const exists=await env.DB.prepare("SELECT id FROM users WHERE email=?").bind(email).first();if(exists)return fail("This email is already registered.",409);
+      await env.DB.prepare("INSERT INTO users(id,email,password_hash,name,role,status) VALUES(?,?,?,?, 'admin','active')").bind(crypto.randomUUID(),email,await hashPassword(password),name).run();
+      return json({ok:true,message:"SIS administrator created. Sign in through Admin Login."},201);
+    }
     if (path === "/api/auth/register" && request.method === "POST") {
       const b = await request.json();
       const email = String(b.email || "").trim().toLowerCase(), name = String(b.name || "").trim(), password = String(b.password || ""), phone = String(b.phone || "").replace(/\D/g,"");
