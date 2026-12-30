@@ -167,7 +167,7 @@ async function adminUpdate(kind,id,status){try{await apiCall('/admin/'+kind+'/'+
 async function adminOrderStatus(id,status){if(!status)return;try{await apiCall('/admin/orders/'+id,{method:'PATCH',body:JSON.stringify({status})});await adminDashboard(document.getElementById('partnerData'))}catch(e){alert(e.message)}}
 document.getElementById('placeLabel').textContent='📍 '+locationName+'⌄';
 renderCats();renderFilters();renderProducts();renderCart();loadLiveCategories();loadLiveProducts();
-if(new URLSearchParams(location.search).get('portal')==='seller'){openPartner();document.querySelector('#partnerOverlay .tab')?.click();}
+const portal=new URLSearchParams(location.search).get('portal');if(portal==='seller'){openPartner();document.querySelector('#partnerOverlay .tab')?.click()}else if(portal==='customer'){openAccount()}
 if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(e=>console.warn('Offline support unavailable',e)))}
 </script>
 </body></html>
