@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const money = p => '₹' + (Number(p||0)/100).toLocaleString('en-IN',{maximumFractionDigits:2});
 let me = null;
-window.SIS_login = async function(user){ me=user; showApp(); await loadDashboard(); };
+window.SIS_login = async function(user){ me=user; if(me.role==='seller'){ window.location.replace('/seller.html'); return; } showApp(); await loadDashboard(); };
 async function api(path, options={}) {
   const res = await fetch('/api/'+path,{credentials:'same-origin',headers:{'Content-Type':'application/json','X-SIS-Portal':'admin',...(options.headers||{})},...options});
   const data = await res.json().catch(()=>({error:'Unexpected server response'}));
@@ -10,7 +10,7 @@ async function api(path, options={}) {
 }
 function notify(msg, bad=false){$('#notice').textContent=msg;$('#notice').style.color=bad?'#b42318':'#087f75';}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-async function boot(){try{me=await api('me');showApp();if(!me.mustChangePassword)await loadDashboard();else notify('For security, set a new password before using the dashboard.');}catch{showLogin();}}
+async function boot(){try{me=await api('me');if(me.role==='seller'){window.location.replace('/seller.html');return;}showApp();if(!me.mustChangePassword)await loadDashboard();else notify('For security, set a new password before using the dashboard.');}catch{showLogin();}}
 function showLogin(){$('#login-view').hidden=false;$('#app-view').hidden=true;$('#session-area').innerHTML='';}
 function showApp(){$('#login-view').hidden=true;$('#app-view').hidden=false;$('#hello').textContent='Hello, '+me.name;$('#role-label').textContent=me.role.toUpperCase()+' · '+me.loginId;$('#session-area').innerHTML='<button class="secondary" id="logout">Logout</button>';$('#logout').onclick=async()=>{await api('logout',{method:'POST',body:'{}'});me=null;showLogin();};const force=false;$('#password-panel').hidden=true;$('#password-required').hidden=true;$('#stats').hidden=false;$('#refresh').hidden=false;$('#admin-area').hidden=!['admin','staff'].includes(me.role);$('#payment-settings-panel').hidden=me.role!=='admin';$('#seller-area').hidden=me.role!=='seller';}
 async function requestOtp(){const email=$('#login-form [name="email"]').value.trim();$('#login-error').textContent='';try{const d=await api('send-otp',{method:'POST',body:JSON.stringify({email})});$('#login-error').textContent=d.message||'OTP request processed.';}catch(err){$('#login-error').textContent=err.message;}}
