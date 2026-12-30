@@ -47,7 +47,7 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams bar = new FrameLayout.LayoutParams(-1, 5);
         root.addView(progress, bar);
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
-            android.graphics.Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()).toPlatformInsets();
+            androidx.core.graphics.Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return insets;
         });
