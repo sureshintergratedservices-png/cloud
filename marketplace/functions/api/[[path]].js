@@ -285,8 +285,9 @@ export async function onRequest({ request, env }) {
     if(path.startsWith("/api/orders/")&&path.endsWith("/cancel")&&request.method==="POST"){
       const u=await requireRole(request,env,["customer"]),id=path.split("/")[3],order=await env.DB.prepare("SELECT id,status FROM orders WHERE id=? AND customer_id=?").bind(id,u.id).first();
       if(!order)return fail("Order not found.",404);if(order.status!=="placed")return fail("Orders can only be cancelled before the seller confirms them.",409);
+      const changed=await env.DB.prepare("UPDATE orders SET status='cancelled' WHERE id=? AND customer_id=? AND status='placed'").bind(id,u.id).run();if(!changed.meta?.changes)return fail("This order was already updated. Refresh your orders.",409);
       const items=await env.DB.prepare("SELECT product_id,quantity FROM order_items WHERE order_id=?").bind(id).all();
-      const stmts=[env.DB.prepare("UPDATE orders SET status='cancelled' WHERE id=? AND customer_id=? AND status='placed'").bind(id,u.id),env.DB.prepare("UPDATE order_items SET status='cancelled' WHERE order_id=? AND status='placed'").bind(id)];
+      const stmts=[env.DB.prepare("UPDATE order_items SET status='cancelled' WHERE order_id=? AND status='placed'").bind(id)];
       for(const x of items.results||[])stmts.push(env.DB.prepare("UPDATE products SET stock=stock+? WHERE id=?").bind(x.quantity,x.product_id));
       await env.DB.batch(stmts);return json({ok:true,message:"Order cancelled. Stock has been restored."});
     }
