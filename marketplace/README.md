@@ -13,3 +13,6 @@ Secure backend authentication, D1 database, real seller/customer accounts, produ
 
 ## Cloudflare Pages
 Project root: `marketplace`; build command: blank; output directory: `public`.
+
+
+Deployment note: Cloudflare Pages project `sis-marketplace` is connected to this repository. Its root directory is `/marketplace` and output directory is `public`.
