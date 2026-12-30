@@ -80,7 +80,7 @@ function saveLocation(){const v=document.getElementById('locationInput').value.t
 async function loadLiveProducts(){
  try{
  const r=await fetch('/api/products'),d=await r.json();
- if(d.products&&d.products.length){products=d.products.map(x=>({id:x.id,n:x.name,w:'In stock: '+x.stock,stock:Number(x.stock||0),c:x.category||'Other',p:x.price_paise/100,m:(x.mrp_paise||x.price_paise)/100,e:'🛍️',s:x.seller,img:x.image_url||'',demo:false}));}
+ if(d.products&&d.products.length){products=d.products.map(x=>({id:x.id,n:x.name,w:'In stock: '+x.stock,stock:Number(x.stock||0),c:x.category||'Other',p:x.price_paise/100,m:(x.mrp_paise||x.price_paise)/100,e:'🛍️',s:x.seller,img:x.image_url||'',demo:Number(x.is_demo||0)===1}));}
  else{products=DEMO_PRODUCTS.slice();document.getElementById('resultCount').textContent='Demo catalogue · Sample prices and stock only';}
  for(const id of Object.keys(cart)){const p=products.find(x=>String(x.id)===String(id));if(!p||p.stock<=0)delete cart[id];else if(cart[id]>p.stock)cart[id]=p.stock}
  saveCart();renderCats();renderFilters();renderProducts();renderCart();
