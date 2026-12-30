@@ -80,7 +80,7 @@ export async function onRequest({request,env}){
     env.DB.prepare("SELECT COUNT(*) n FROM assignments WHERE seller_id=? AND seller_status='converted'").bind(user.id).first(),
     env.DB.prepare("SELECT COUNT(*) n FROM assignments WHERE seller_id=? AND seller_status='follow-up'").bind(user.id).first()
    ]);
-   const unlocked=sub?await env.DB.prepare("SELECT COUNT(*) n FROM assignments WHERE seller_id=? AND datetime(assigned_at)>=datetime(?) AND datetime(assigned_at)<datetime(?)").bind(user.id,sub.start_at,sub.end_at).first():{n:0};
+   const unlocked=sub?await env.DB.prepare("SELECT COUNT(*) n FROM assignments a JOIN leads l ON l.id=a.lead_id WHERE a.seller_id=? AND l.status='active'").bind(user.id).first():{n:0};
    const visibleLeads=sub?Math.min(unlocked.n,sub.lead_limit||unlocked.n):0;
    return json({assigned:a.n,unlocked:visibleLeads,pending:p.n,approved:v.n,paidTotal:sum.n,subscription:sub,converted:converted.n,followUps:followUps.n,remainingDays:sub?Math.max(0,Math.ceil((new Date(sub.end_at)-Date.now())/86400000)):0});
   }
@@ -191,7 +191,7 @@ export async function onRequest({request,env}){
    if(admin){const r=await env.DB.prepare('SELECT l.id,l.category,l.city,l.requirement,l.price_paise,l.created_at,COUNT(a.id) assigned_count FROM leads l LEFT JOIN assignments a ON a.lead_id=l.id GROUP BY l.id ORDER BY l.created_at DESC LIMIT 300').all();return json({leads:r.results});}
    const active=await env.DB.prepare("SELECT * FROM seller_subscriptions WHERE seller_id=? AND status='active' AND start_at<=? AND end_at>? ORDER BY end_at DESC LIMIT 1").bind(user.id,new Date().toISOString(),new Date().toISOString()).first();
    if(!active)return json({leads:[],subscription:null});
-   const r=await env.DB.prepare("SELECT a.id assignment_id,l.serial_no,l.category,l.city,l.state,l.requirement,l.price_paise,l.created_at,a.assigned_at,l.customer_name,l.mobile,l.budget,l.machine_type,l.lead_date,l.notes,a.seller_status,a.seller_notes,a.follow_up_at,1 unlocked FROM assignments a JOIN leads l ON l.id=a.lead_id WHERE a.seller_id=? AND l.status='active' AND datetime(a.assigned_at)>=datetime(?) AND datetime(a.assigned_at)<datetime(?) ORDER BY a.assigned_at DESC LIMIT ?").bind(user.id,active.start_at,active.end_at,Math.max(1,active.lead_limit||1000)).all();return json({leads:r.results,subscription:active});
+   const r=await env.DB.prepare("SELECT a.id assignment_id,l.serial_no,l.category,l.city,l.state,l.requirement,l.price_paise,l.created_at,a.assigned_at,l.customer_name,l.mobile,l.budget,l.machine_type,l.lead_date,l.notes,a.seller_status,a.seller_notes,a.follow_up_at,1 unlocked FROM assignments a JOIN leads l ON l.id=a.lead_id WHERE a.seller_id=? AND l.status='active' ORDER BY a.assigned_at DESC LIMIT ?").bind(user.id,Math.max(1,active.lead_limit||1000)).all();return json({leads:r.results,subscription:active});
   }
   if(path==='lead-update'&&method==='POST'){
    if(user.role!=='seller')return json({error:'Only sellers can update their lead follow-up'},403);
