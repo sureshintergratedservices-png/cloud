@@ -174,11 +174,12 @@ export async function onRequest({ request, env }) {
     }
     if (path === "/api/seller/products" && request.method === "POST") {
       const u=await requireRole(request,env,["seller"]); if(u.status!=="active"||u.store_status!=="active")return fail("Your seller/store account must be approved before listing products.",403);
-      const b=await request.json(),name=String(b.name||"").trim(),price=Math.round(Number(b.price)*100),mrp=b.mrp==null?null:Math.round(Number(b.mrp)*100),stock=Math.floor(Number(b.stock));
-      if(name.length<2||!Number.isFinite(price)||price<0||!Number.isInteger(stock)||stock<0)return fail("Product name, valid price and stock are required.");
+      const b=await request.json(),name=String(b.name||"").trim(),price=Math.round(Number(b.price)*100),mrp=b.mrp===""||b.mrp==null?null:Math.round(Number(b.mrp)*100),stock=Math.floor(Number(b.stock)),image=String(b.image_url||"").trim().slice(0,1000);
+      if(name.length<2||name.length>120||!Number.isFinite(price)||price<=0||!Number.isInteger(stock)||stock<0||(mrp!==null&&(!Number.isFinite(mrp)||mrp<price)))return fail("Enter a product name, valid selling price, MRP and stock quantity.");
+      if(image&&!/^https:\/\//i.test(image))return fail("Product image must use a secure HTTPS image URL.");
       const cat=await env.DB.prepare("SELECT id FROM categories WHERE name=?").bind(String(b.category||"")).first();
       const id=crypto.randomUUID();
-      await env.DB.prepare("INSERT INTO products(id,store_id,category_id,name,description,price_paise,mrp_paise,stock,image_url,status) VALUES(?,?,?,?,?,?,?,?,?, 'draft')").bind(id,u.store_id,cat?.id||null,name,String(b.description||"").slice(0,1000),price,mrp,stock,String(b.image_url||"").slice(0,1000)||null).run();
+      await env.DB.prepare("INSERT INTO products(id,store_id,category_id,name,description,price_paise,mrp_paise,stock,image_url,status) VALUES(?,?,?,?,?,?,?,?,?, 'draft')").bind(id,u.store_id,cat?.id||null,name,String(b.description||"").slice(0,1000),price,mrp,stock,image||null).run();
       return json({ok:true,id,message:"Product saved as draft; admin approval required."},201);
     }
     if (path === "/api/seller/orders" && request.method === "GET") {
