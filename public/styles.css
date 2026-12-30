@@ -76,3 +76,13 @@ body.seller-portal{background:#f4f7fb!important;color:#172b42!important}
 .seller-portal #notice{position:sticky;bottom:8px;z-index:4;background:#fff;padding:9px 12px;border-radius:9px;box-shadow:0 4px 16px #17324d14}
 @media(max-width:850px){.seller-portal .account-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.seller-portal .seller-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.seller-portal .seller-welcome{align-items:flex-start;flex-direction:column;padding:18px}.seller-portal .seller-welcome h1{font-size:23px!important}.seller-portal .seller-actions{width:100%;justify-content:space-between}.seller-portal .seller-section{padding:14px}.seller-portal .account-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.seller-portal .account-tile{padding:10px}.seller-portal .account-tile b{font-size:18px!important}.seller-portal .seller-section .lead-grid{grid-template-columns:1fr}.seller-portal .section-heading{align-items:flex-start;flex-direction:column}}
+
+
+/* Seller UPI payment and renewal */
+.seller-portal .seller-payment-qr{width:210px;height:210px;max-width:100%;object-fit:contain;background:#fff;border:1px solid #dbe4ec;border-radius:12px;padding:8px;margin:12px 0}
+.seller-portal .button-link{display:inline-flex;align-items:center;justify-content:center;padding:10px 15px;border-radius:8px;background:#102a43;color:#fff;text-decoration:none;font-weight:700;font-size:13px}
+.seller-portal #seller-upi-id{font-weight:800;letter-spacing:.2px;overflow-wrap:anywhere}
+.seller-portal #subscription-pay-form{margin-top:14px;max-width:460px}
+.seller-portal #subscription-pay-form button{width:100%}
+.seller-portal .account-foot{gap:14px}
+@media(max-width:560px){.seller-portal .seller-payment-qr{width:190px;height:190px}.seller-portal .top-actions{flex-wrap:wrap}}
