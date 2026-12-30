@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#102a43"><title>SIS Seller Portal</title>
-  <link rel="stylesheet" href="/styles.css?v=20261230-upi-renewal2">
+  <link rel="stylesheet" href="/styles.css?v=20261230-seller-layout3">
 </head>
 <body class="seller-portal">
   <header><div class="brand">SIS <span>SELLER</span></div><div id="session-area"></div></header>
@@ -31,12 +31,12 @@
       <div id="seller-area">
         <section id="seller-billing" class="seller-section"><div class="section-heading"><div><p class="eyebrow">ACCOUNT & MONEY</p><h2>My Account Summary</h2></div></div><div id="account-summary"></div></section>
         <section class="seller-section"><div class="section-heading"><div><p class="eyebrow">SUBSCRIPTION</p><h2>My Plan & Validity</h2></div></div><div id="my-subscription"></div></section>
-        <section id="seller-leads" class="seller-section"><div class="section-heading"><div><p class="eyebrow">CUSTOMER PIPELINE</p><h2>My Assigned Leads</h2></div><span class="muted small">Search, update and follow up</span></div><p class="muted">Manage customer follow-ups, update lead status and keep notes in your CRM.</p><div class="form-grid"><label>Search leads<input id="lead-search" placeholder="Name, mobile, city, machine..."></label><label>Filter by status<select id="lead-status-filter"><option value="">All Statuses</option><option value="new">New</option><option value="contacted">Contacted</option><option value="interested">Interested</option><option value="follow-up">Follow-up</option><option value="converted">Converted</option><option value="not-interested">Not Interested</option></select></label><div><button type="button" class="secondary" id="export-leads">Download Editable Excel</button><p class="small muted">Excel में Deal Yes/No, Closed Yes/No, Follow-up Date और अपना Remark भरें।</p></div></div><div id="my-leads" class="lead-grid"></div></section>
+        <section id="seller-leads" class="seller-section"><div class="section-heading"><div><p class="eyebrow">CUSTOMER PIPELINE</p><h2>My Assigned Leads</h2></div><span class="muted small">Search, update and follow up</span></div><p class="muted">Manage customer follow-ups, update lead status and keep notes in your CRM.</p><div class="form-grid"><label>Search leads<input id="lead-search" placeholder="Name, mobile, city, machine..."></label><label>Filter by status<select id="lead-status-filter"><option value="">All Statuses</option><option value="new">New</option><option value="contacted">Contacted</option><option value="interested">Interested</option><option value="follow-up">Follow-up</option><option value="converted">Converted</option><option value="not-interested">Not Interested</option></select></label><div><div class="seller-export-actions"><button type="button" class="secondary" id="export-csv">Download CSV</button><button type="button" class="secondary" id="export-leads">Download Excel</button></div><p class="small muted">Excel में Deal Yes/No, Closed Yes/No, Follow-up Date और अपना Remark भरें।</p></div></div><div id="my-leads" class="lead-grid"></div></section>
         <section id="seller-payments" class="seller-section"><div class="section-heading"><div><p class="eyebrow">TRANSACTIONS</p><h2>My Payment History</h2></div></div><div id="my-payments" class="table-wrap"></div></section>
       </div>
       <p id="notice" role="status" class="notice"></p>
     </section>
   </main>
   <footer>© SURESH INTEGRATED SERVICES · SIS Seller Portal</footer>
-  <script src="/config.js"></script><script src="/seller.js?v=20261230-upi-renewal2"></script>
+  <script src="/config.js"></script><script src="/seller.js?v=20261230-seller-layout3"></script>
 </body></html>
