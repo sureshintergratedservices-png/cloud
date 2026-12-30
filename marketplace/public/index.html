@@ -25,7 +25,7 @@
 <div class="overlay" id="accountOverlay" onclick="if(event.target===this)closeOverlay('accountOverlay')"><div class="panel"><div class="panel-head"><h2>Welcome to SIS</h2><button class="x" onclick="closeOverlay('accountOverlay')">✕</button></div><p class="muted">Customer account sign in</p><input class="field" id="accountEmail" type="email" placeholder="Email address"><input class="field" id="accountPassword" type="password" placeholder="Password (10+ characters)"><input class="field" id="accountPhone" placeholder="Enter mobile number" inputmode="numeric" maxlength="10"><button class="primary" onclick="accountDemo()">Continue</button><p class="muted" id="accountMsg">OTP login will be enabled after secure authentication is connected.</p></div></div>
 <div class="overlay" id="partnerOverlay" onclick="if(event.target===this)closeOverlay('partnerOverlay')"><div class="panel wide"><div class="panel-head"><div><h2>SIS Partner Centre</h2><div class="muted">Dedicated seller and administrator workspaces</div></div><button class="x" onclick="closeOverlay('partnerOverlay')">✕</button></div><div class="tabs"><button class="tab active" onclick="showPartner('seller',this)">Seller dashboard</button><button class="tab" onclick="showPartner('admin',this)">Admin dashboard</button></div><div id="partnerContent"></div><p class="muted" style="margin-top:12px">Dashboard preview only — live authentication, permissions and database actions must be connected before business use.</p></div></div>
 <script>
-const products=[
+let products=[
 {id:1,n:'Premium Basmati Rice',w:'5 kg',c:'Grocery',p:449,m:599,e:'🌾',s:'FreshMart',img:'https://images.unsplash.com/photo-1586201375761-83865001e31c?w=600'},
 {id:2,n:'Mustard Oil',w:'1 L',c:'Grocery',p:189,m:229,e:'🫙',s:'Daily Needs',img:'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?w=600'},
 {id:3,n:'Wireless Earbuds',w:'1 unit',c:'Electronics',p:799,m:1499,e:'🎧',s:'Tech Avenue',img:'https://images.unsplash.com/photo-1606220945770-b5b6c2c55bf1?w=600'},
@@ -61,7 +61,19 @@ function closeOverlay(id){document.getElementById(id).classList.remove('show')}
 function startCheckout(){if(!cartCount()){document.getElementById('cartMsg').textContent='Your cart is empty.';return}closeOverlay('cartOverlay');document.getElementById('checkoutOverlay').classList.add('show')}
 function placeDemoOrder(){let addr=document.getElementById('address').value.trim(),phone=document.getElementById('phone').value.trim(),msg=document.getElementById('checkoutMsg');if(addr.length<8){msg.textContent='Please enter a complete delivery address.';return}if(!/^\d{10}$/.test(phone)){msg.textContent='Please enter a valid 10-digit phone number.';return}let order={id:'SIS'+Date.now().toString().slice(-7),items:cart,total:cartTotal(),address:addr,phone,payment:document.querySelector('input[name="pay"]:checked').value,date:new Date().toISOString()};let orders=JSON.parse(localStorage.getItem('sis_demo_orders')||'[]');orders.push(order);localStorage.setItem('sis_demo_orders',JSON.stringify(orders));cart={};saveCart();renderCart();msg.textContent='Demo order '+order.id+' created in this browser only. Live order processing is not connected.';setTimeout(()=>closeOverlay('checkoutOverlay'),3200)}
 function openLocation(){document.getElementById('locationOverlay').classList.add('show');document.getElementById('locationInput').value=locationName==='Select location'?'':locationName}
-function saveLocation(){let v=document.getElementById('locationInput').value.trim();if(!v)return;locationName=v;localStorage.setItem('sis_location',v);document.getElementById('placeLabel').textContent='📍 '+v+'⌄';closeOverlay('locationOverlay')}
+function saveLocation(){let v=document.getElementById('locationInput').value.trim();if(!v)return;locationName=v;localStorage.setItem('sis_location',v);async function loadLiveProducts(){
+ try{
+  const r=await fetch('/api/products');const d=await r.json();
+  if(d.products&&d.products.length){
+   products=d.products.map(x=>({id:x.id,n:x.name,w:'In stock: '+x.stock,c:x.category||'Other',p:x.price_paise/100,m:(x.mrp_paise||x.price_paise)/100,e:'🛍️',s:x.seller,img:x.image_url||''}));
+   renderProducts();renderCart();
+   document.getElementById('resultCount').textContent=d.products.length+' live products from SIS sellers';
+  }else{
+   document.getElementById('resultCount').textContent='Sample catalogue · live seller listings appear after approval';
+  }
+ }catch(e){document.getElementById('resultCount').textContent='Catalogue preview'}
+}
+document.getElementById('placeLabel').textContent='📍 '+v+'⌄';closeOverlay('locationOverlay')}
 function openAccount(){document.getElementById('accountOverlay').classList.add('show')}
 async function accountDemo(){
  const msg=document.getElementById("accountMsg");
@@ -99,6 +111,6 @@ async function partnerSignIn(type){
 }
 function openPartner(){document.getElementById('partnerOverlay').classList.add('show');showPartner('seller',document.querySelector('#partnerOverlay .tab'))}
 document.getElementById('placeLabel').textContent='📍 '+locationName+'⌄';
-renderCats();renderFilters();renderProducts();renderCart();
+renderCats();renderFilters();renderProducts();renderCart();loadLiveProducts();
 </script>
 </body></html>
