@@ -1,0 +1,157 @@
+const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers } });
+const fail = (message, status = 400) => json({ error: message }, status);
+const cookie = (token, maxAge = 60 * 60 * 24 * 14) => `sis_session=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+const enc = new TextEncoder();
+const hex = b => Array.from(new Uint8Array(b), x => x.toString(16).padStart(2, "0")).join("");
+const unhex = s => new Uint8Array((s.match(/.{2}/g) || []).map(x => parseInt(x, 16)));
+async function hashPassword(password, saltHex) {
+  const salt = saltHex ? unhex(saltHex) : crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 210000 }, key, 256);
+  return `pbkdf2$210000$${hex(salt)}$${hex(bits)}`;
+}
+async function verifyPassword(password, stored) {
+  const p = String(stored || "").split("$");
+  if (p.length !== 4 || p[0] !== "pbkdf2" || p[1] !== "210000") return false;
+  const actual = await hashPassword(password, p[2]);
+  const a = unhex(actual.split("$")[3]), b = unhex(p[3]);
+  if (a.length !== b.length) return false;
+  return crypto.subtle.timingSafeEqual(a, b);
+}
+async function sessionUser(request, env) {
+  const raw = (request.headers.get("cookie") || "").split(";").map(x => x.trim()).find(x => x.startsWith("sis_session="))?.slice(12);
+  if (!raw) return null;
+  const digest = hex(await crypto.subtle.digest("SHA-256", enc.encode(raw)));
+  return env.DB.prepare("SELECT u.id,u.email,u.name,u.phone,u.role,u.status,s.id AS store_id,s.name AS store_name,s.status AS store_status FROM sessions x JOIN users u ON u.id=x.user_id LEFT JOIN stores s ON s.owner_id=u.id WHERE x.token_hash=? AND x.expires_at>? AND u.status IN ('active','pending')").bind(digest, Math.floor(Date.now()/1000)).first();
+}
+async function requireRole(request, env, roles) {
+  const user = await sessionUser(request, env);
+  if (!user) throw new Error("AUTH");
+  if (!roles.includes(user.role)) throw new Error("FORBIDDEN");
+  if (user.status !== "active" && user.role !== "seller") throw new Error("INACTIVE");
+  return user;
+}
+export async function onRequest({ request, env }) {
+  if (!env.DB) return fail("Database binding DB is not configured.", 503);
+  const url = new URL(request.url), path = url.pathname.replace(/\/+$/, "") || "/";
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "access-control-allow-methods": "GET,POST,PATCH,DELETE,OPTIONS", "access-control-allow-headers": "content-type" } });
+  try {
+    if (path === "/api/health" && request.method === "GET") {
+      const r = await env.DB.prepare("SELECT 1 AS ok").first();
+      return json({ ok: !!r?.ok, service: "SIS Marketplace API" });
+    }
+    if (path === "/api/products" && request.method === "GET") {
+      const rows = await env.DB.prepare("SELECT p.id,p.name,p.description,p.price_paise,p.mrp_paise,p.stock,p.image_url,c.name AS category,s.name AS seller,s.slug AS store_slug FROM products p JOIN stores s ON s.id=p.store_id LEFT JOIN categories c ON c.id=p.category_id WHERE p.status='active' AND s.status='active' AND p.stock>0 ORDER BY p.created_at DESC LIMIT 100").all();
+      return json({ products: rows.results || [] });
+    }
+    if (path === "/api/auth/register" && request.method === "POST") {
+      const b = await request.json();
+      const email = String(b.email || "").trim().toLowerCase(), name = String(b.name || "").trim(), password = String(b.password || ""), phone = String(b.phone || "").replace(/\D/g,"");
+      const role = b.role === "seller" ? "seller" : "customer";
+      if (!/^\S+@\S+\.\S+$/.test(email) || name.length < 2 || password.length < 10 || (phone && phone.length !== 10)) return fail("Valid email, name, optional 10-digit phone and password (10+ characters) are required.");
+      const exists = await env.DB.prepare("SELECT id FROM users WHERE email=?").bind(email).first();
+      if (exists) return fail("This email is already registered.", 409);
+      const id = crypto.randomUUID(), pw = await hashPassword(password);
+      await env.DB.prepare("INSERT INTO users(id,email,password_hash,name,phone,role,status) VALUES(?,?,?,?,?,?,?)").bind(id,email,pw,name,phone || null,role,role === "seller" ? "pending" : "active").run();
+      if (role === "seller") {
+        const storeName = String(b.store_name || "").trim();
+        if (storeName.length < 2) return fail("Store name is required for seller registration.");
+        const slug = storeName.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,40) + "-" + id.slice(0,6);
+        await env.DB.prepare("INSERT INTO stores(id,owner_id,name,slug,description) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),id,storeName,slug,String(b.store_description || "").slice(0,500)).run();
+      }
+      return json({ ok:true, message: role === "seller" ? "Seller application submitted. Admin approval is pending." : "Customer account created. Please sign in." }, 201);
+    }
+    if (path === "/api/auth/login" && request.method === "POST") {
+      const b = await request.json(), email = String(b.email || "").trim().toLowerCase(), password = String(b.password || "");
+      const user = await env.DB.prepare("SELECT id,email,password_hash,status,role FROM users WHERE email=?").bind(email).first();
+      if (!user || !(await verifyPassword(password,user.password_hash))) return fail("Email or password is incorrect.", 401);
+      if (user.status === "suspended" || user.status === "blocked") return fail("This account is disabled. Contact SIS support.", 403);
+      const tokenBytes = crypto.getRandomValues(new Uint8Array(32)), token = hex(tokenBytes), digest = hex(await crypto.subtle.digest("SHA-256",enc.encode(token))), expires = Math.floor(Date.now()/1000)+1209600;
+      await env.DB.prepare("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)").bind(digest,user.id,expires).run();
+      return json({ ok:true, role:user.role, status:user.status, message:user.role === "seller" && user.status === "pending" ? "Seller account awaiting admin approval." : "Signed in." },200,{ "set-cookie":cookie(token) });
+    }
+    if (path === "/api/auth/logout" && request.method === "POST") {
+      const raw=(request.headers.get("cookie")||"").split(";").map(x=>x.trim()).find(x=>x.startsWith("sis_session="))?.slice(12);
+      if(raw){const d=hex(await crypto.subtle.digest("SHA-256",enc.encode(raw)));await env.DB.prepare("DELETE FROM sessions WHERE token_hash=?").bind(d).run();}
+      return json({ok:true},200,{"set-cookie":cookie("",0)});
+    }
+    if (path === "/api/me" && request.method === "GET") {
+      const u=await sessionUser(request,env); if(!u)return fail("Please sign in.",401);
+      const {password_hash,...safe}=u; return json({user:safe});
+    }
+    if (path === "/api/seller/products" && request.method === "GET") {
+      const u=await requireRole(request,env,["seller"]);
+      const rows=await env.DB.prepare("SELECT id,name,description,price_paise,mrp_paise,stock,image_url,status,created_at FROM products WHERE store_id=? ORDER BY created_at DESC").bind(u.store_id).all();
+      return json({products:rows.results||[],store_status:u.store_status});
+    }
+    if (path === "/api/seller/products" && request.method === "POST") {
+      const u=await requireRole(request,env,["seller"]); if(u.status!=="active"||u.store_status!=="active")return fail("Your seller/store account must be approved before listing products.",403);
+      const b=await request.json(),name=String(b.name||"").trim(),price=Math.round(Number(b.price)*100),mrp=b.mrp==null?null:Math.round(Number(b.mrp)*100),stock=Math.floor(Number(b.stock));
+      if(name.length<2||!Number.isFinite(price)||price<0||!Number.isInteger(stock)||stock<0)return fail("Product name, valid price and stock are required.");
+      const cat=await env.DB.prepare("SELECT id FROM categories WHERE name=?").bind(String(b.category||"")).first();
+      const id=crypto.randomUUID();
+      await env.DB.prepare("INSERT INTO products(id,store_id,category_id,name,description,price_paise,mrp_paise,stock,image_url,status) VALUES(?,?,?,?,?,?,?,?,?, 'draft')").bind(id,u.store_id,cat?.id||null,name,String(b.description||"").slice(0,1000),price,mrp,stock,String(b.image_url||"").slice(0,1000)||null).run();
+      return json({ok:true,id,message:"Product saved as draft; admin approval required."},201);
+    }
+    if (path === "/api/seller/orders" && request.method === "GET") {
+      const u=await requireRole(request,env,["seller"]);
+      const rows=await env.DB.prepare("SELECT o.order_number,o.status,o.total_paise,o.created_at,oi.quantity,oi.unit_price_paise,p.name AS product_name FROM order_items oi JOIN orders o ON o.id=oi.order_id JOIN products p ON p.id=oi.product_id WHERE oi.store_id=? ORDER BY o.created_at DESC LIMIT 100").bind(u.store_id).all();
+      return json({orders:rows.results||[]});
+    }
+    if (path === "/api/orders" && request.method === "POST") {
+      const u=await requireRole(request,env,["customer"]),b=await request.json(),items=Array.isArray(b.items)?b.items:[];
+      if(!items.length||items.length>30)return fail("Cart is empty or too large.");
+      const address=String(b.address||"").trim(),phone=String(b.phone||"").replace(/\D/g,"");
+      if(address.length<8||phone.length!==10)return fail("Complete address and 10-digit phone are required.");
+      const orderId=crypto.randomUUID(),orderNumber="SIS"+Date.now().toString().slice(-8);let subtotal=0,prepared=[];
+      for(const item of items){const id=String(item.product_id||""),qty=Math.floor(Number(item.quantity));if(!id||qty<1||qty>50)return fail("Invalid cart item.");const p=await env.DB.prepare("SELECT p.id,p.store_id,p.price_paise,p.stock FROM products p JOIN stores s ON s.id=p.store_id WHERE p.id=? AND p.status='active' AND s.status='active'").bind(id).first();if(!p||p.stock<qty)return fail("A product is unavailable or has insufficient stock.",409);subtotal+=p.price_paise*qty;prepared.push({p,qty});}
+      const statements=[env.DB.prepare("INSERT INTO orders(id,customer_id,order_number,subtotal_paise,delivery_paise,total_paise,address_json) VALUES(?,?,?,?,?,?,?)").bind(orderId,u.id,orderNumber,subtotal,0,subtotal,JSON.stringify({address,phone}))];
+      for(const x of prepared){statements.push(env.DB.prepare("INSERT INTO order_items(id,order_id,product_id,store_id,quantity,unit_price_paise) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),orderId,x.p.id,x.p.store_id,x.qty,x.p.price_paise));statements.push(env.DB.prepare("UPDATE products SET stock=stock-? WHERE id=? AND stock>=?").bind(x.qty,x.p.id,x.qty));}
+      try{await env.DB.batch(statements);}catch(e){console.error(JSON.stringify({message:"order batch failed",error:String(e)}));return fail("Could not place order. Please retry.",409);}
+      return json({ok:true,order_number:orderNumber,total_paise:subtotal,status:"placed",payment:"cash_on_delivery"},201);
+    }
+    if (path === "/api/orders" && request.method === "GET") {
+      const u=await requireRole(request,env,["customer"]);const rows=await env.DB.prepare("SELECT order_number,status,total_paise,created_at FROM orders WHERE customer_id=? ORDER BY created_at DESC LIMIT 50").bind(u.id).all();return json({orders:rows.results||[]});
+    }
+    if (path === "/api/admin/overview" && request.method === "GET") {
+      await requireRole(request,env,["admin"]);
+      const [users,stores,orders,sales,payouts]=await Promise.all([
+        env.DB.prepare("SELECT role,status,COUNT(*) AS count FROM users GROUP BY role,status").all(),
+        env.DB.prepare("SELECT status,COUNT(*) AS count FROM stores GROUP BY status").all(),
+        env.DB.prepare("SELECT status,COUNT(*) AS count FROM orders GROUP BY status").all(),
+        env.DB.prepare("SELECT COALESCE(SUM(total_paise),0) AS total_paise FROM orders WHERE status!='cancelled'").first(),
+        env.DB.prepare("SELECT COALESCE(SUM(amount_paise),0) AS total_paise FROM payouts WHERE status='pending'").first()
+      ]);
+      return json({users:users.results||[],stores:stores.results||[],orders:orders.results||[],sales_paise:sales.total_paise,pending_payouts_paise:payouts.total_paise});
+    }
+    if (path === "/api/admin/sellers" && request.method === "GET") {
+      await requireRole(request,env,["admin"]);const rows=await env.DB.prepare("SELECT u.id,u.name,u.email,u.phone,u.status AS user_status,s.id AS store_id,s.name AS store_name,s.status AS store_status,s.commission_bps,s.created_at FROM users u JOIN stores s ON s.owner_id=u.id WHERE u.role='seller' ORDER BY s.created_at DESC").all();return json({sellers:rows.results||[]});
+    }
+    if (path.startsWith("/api/admin/sellers/") && request.method === "PATCH") {
+      await requireRole(request,env,["admin"]);const id=path.split("/").pop(),b=await request.json(),status=String(b.status||"");
+      if(!["active","rejected","suspended"].includes(status))return fail("Invalid seller status.");
+      const store=await env.DB.prepare("SELECT owner_id FROM stores WHERE id=?").bind(id).first();if(!store)return fail("Seller not found.",404);
+      await env.DB.batch([env.DB.prepare("UPDATE stores SET status=? WHERE id=?").bind(status,id),env.DB.prepare("UPDATE users SET status=? WHERE id=?").bind(status==="active"?"active":status==="suspended"?"suspended":"pending",store.owner_id)]);
+      return json({ok:true});
+    }
+    if (path === "/api/admin/products" && request.method === "GET") {
+      await requireRole(request,env,["admin"]);const rows=await env.DB.prepare("SELECT p.id,p.name,p.price_paise,p.stock,p.status,s.name AS store_name FROM products p JOIN stores s ON s.id=p.store_id ORDER BY p.created_at DESC LIMIT 200").all();return json({products:rows.results||[]});
+    }
+    if (path.startsWith("/api/admin/products/") && request.method === "PATCH") {
+      await requireRole(request,env,["admin"]);const id=path.split("/").pop(),b=await request.json(),status=String(b.status||"");if(!["active","rejected","archived"].includes(status))return fail("Invalid product status.");await env.DB.prepare("UPDATE products SET status=? WHERE id=?").bind(status,id).run();return json({ok:true});
+    }
+    if (path === "/api/admin/orders" && request.method === "GET") {
+      await requireRole(request,env,["admin"]);const rows=await env.DB.prepare("SELECT o.id,o.order_number,o.status,o.total_paise,o.payment_status,o.created_at,u.name AS customer_name,u.phone FROM orders o JOIN users u ON u.id=o.customer_id ORDER BY o.created_at DESC LIMIT 200").all();return json({orders:rows.results||[]});
+    }
+    if (path.startsWith("/api/admin/orders/") && request.method === "PATCH") {
+      await requireRole(request,env,["admin"]);const id=path.split("/").pop(),b=await request.json(),status=String(b.status||"");if(!["confirmed","packed","shipped","delivered","cancelled","refunded"].includes(status))return fail("Invalid order status.");await env.DB.prepare("UPDATE orders SET status=? WHERE id=?").bind(status,id).run();return json({ok:true});
+    }
+    return fail("API route not found.",404);
+  } catch (e) {
+    if(e.message==="AUTH")return fail("Please sign in.",401);
+    if(e.message==="FORBIDDEN")return fail("You do not have permission for this action.",403);
+    if(e.message==="INACTIVE")return fail("Account is awaiting activation.",403);
+    console.error(JSON.stringify({message:"SIS API error",error:String(e),path}));
+    return fail("Server error. Please try again.",500);
+  }
+}
