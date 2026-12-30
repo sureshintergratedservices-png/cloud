@@ -148,6 +148,48 @@ export async function onRequest({ request, env }) {
         return fail("We could not create your account right now. Please check your details and try again.",500);
       }
     }
+    if (path === "/api/customer/otp/send" && request.method === "POST") {
+      const b=await request.json().catch(()=>({})),email=String(b.email||"").trim().toLowerCase(),name=String(b.name||"").trim().slice(0,100),phone=String(b.phone||"").replace(/\D/g,"");
+      if(!/^\S+@\S+\.\S+$/.test(email))return fail("Enter a valid Gmail/email address.");
+      const existing=await env.DB.prepare("SELECT id,role,status FROM users WHERE email=?").bind(email).first();
+      if(existing&&(existing.role!=="customer"))return fail("This email belongs to a partner/admin account. Use the partner login.",403);
+      if(existing&&(existing.status==="suspended"||existing.status==="blocked"))return fail("This customer account is disabled. Contact SIS support.",403);
+      if(!existing&&(name.length<2||phone.length!==10))return fail("For a new customer, enter your full name and 10-digit mobile number.");
+      if(!env.SIS_CUSTOMER_OTP_SCRIPT_URL||!env.SIS_CUSTOMER_OTP_SECRET)return fail("Customer Gmail OTP sender is not configured yet. SIS setup is required.",503);
+      const now=Math.floor(Date.now()/1000),prior=await env.DB.prepare("SELECT last_sent_at FROM customer_login_otps WHERE email=?").bind(email).first();
+      if(prior&&now-Number(prior.last_sent_at)<60)return fail("Please wait 60 seconds before requesting another OTP.",429);
+      const otp=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,"0");
+      const response=await fetch(env.SIS_CUSTOMER_OTP_SCRIPT_URL,{method:"POST",redirect:"follow",headers:{"content-type":"application/json"},body:JSON.stringify({secret:env.SIS_CUSTOMER_OTP_SECRET,to:email,email,otp,purpose:"customer_login",name:existing?undefined:name})});
+      if(!response.ok)return fail("Customer email service returned HTTP "+response.status+". Check the Google Apps Script deployment.",502);
+      const mailResult=await response.json().catch(()=>null);
+      if(!mailResult||mailResult.ok!==true)return fail("Customer email service did not confirm delivery. "+String(mailResult?.error||mailResult?.message||"Invalid response").slice(0,180),502);
+      const digest=hex(await crypto.subtle.digest("SHA-256",enc.encode(email+":"+otp+":"+env.SIS_CUSTOMER_OTP_SECRET)));
+      await env.DB.prepare("INSERT INTO customer_login_otps(email,otp_hash,expires_at,attempts,last_sent_at,full_name,phone) VALUES(?,?,?,0,?,?,?) ON CONFLICT(email) DO UPDATE SET otp_hash=excluded.otp_hash,expires_at=excluded.expires_at,attempts=0,last_sent_at=excluded.last_sent_at,full_name=excluded.full_name,phone=excluded.phone").bind(email,digest,now+300,now,existing?null:name||null,existing?null:phone||null).run();
+      return json({ok:true,message:"OTP sent to "+email+". It expires in 5 minutes."});
+    }
+    if (path === "/api/customer/otp/verify" && request.method === "POST") {
+      const b=await request.json().catch(()=>({})),email=String(b.email||"").trim().toLowerCase(),otp=String(b.otp||"").trim();
+      if(!/^\S+@\S+\.\S+$/.test(email)||!/^\d{6}$/.test(otp))return fail("Enter the email address and six-digit OTP.");
+      const row=await env.DB.prepare("SELECT otp_hash,expires_at,attempts,full_name,phone FROM customer_login_otps WHERE email=?").bind(email).first(),now=Math.floor(Date.now()/1000);
+      if(!row||Number(row.expires_at)<now){await env.DB.prepare("DELETE FROM customer_login_otps WHERE email=?").bind(email).run();return fail("OTP expired. Request a new OTP.",401);}
+      if(Number(row.attempts)>=5){await env.DB.prepare("DELETE FROM customer_login_otps WHERE email=?").bind(email).run();return fail("Too many incorrect attempts. Request a new OTP.",429);}
+      const digest=hex(await crypto.subtle.digest("SHA-256",enc.encode(email+":"+otp+":"+env.SIS_CUSTOMER_OTP_SECRET)));
+      if(digest!==row.otp_hash){await env.DB.prepare("UPDATE customer_login_otps SET attempts=attempts+1 WHERE email=?").bind(email).run();return fail("Incorrect OTP. Please try again.",401);}
+      let user=await env.DB.prepare("SELECT id,email,name,phone,role,status FROM users WHERE email=?").bind(email).first();
+      if(!user){
+        if(!row.full_name||!row.phone)return fail("Customer details are missing. Request a new OTP with your name and mobile number.",400);
+        const id=crypto.randomUUID(),randomPassword=hex(crypto.getRandomValues(new Uint8Array(32))),passwordHash=await hashPassword(randomPassword);
+        try{await env.DB.prepare("INSERT INTO users(id,email,password_hash,name,phone,role,status) VALUES(?,?,?,?,?,'customer','active')").bind(id,email,passwordHash,row.full_name,row.phone).run();}
+        catch(e){user=await env.DB.prepare("SELECT id,email,name,phone,role,status FROM users WHERE email=?").bind(email).first();if(!user)throw e;}
+        if(!user)user=await env.DB.prepare("SELECT id,email,name,phone,role,status FROM users WHERE email=?").bind(email).first();
+      }
+      if(!user||user.role!=="customer")return fail("This email is not registered as a customer.",403);
+      if(user.status!=="active")return fail("This customer account is disabled. Contact SIS support.",403);
+      await env.DB.prepare("DELETE FROM customer_login_otps WHERE email=?").bind(email).run();
+      const token=hex(crypto.getRandomValues(new Uint8Array(32))),tokenHash=hex(await crypto.subtle.digest("SHA-256",enc.encode(token))),expires=Math.floor(Date.now()/1000)+1209600;
+      await env.DB.prepare("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)").bind(tokenHash,user.id,expires).run();
+      return json({ok:true,role:"customer",message:"Email verified. You are signed in.",user:{id:user.id,email:user.email,name:user.name,phone:user.phone,role:"customer"}},200,{"set-cookie":cookie(token)});
+    }
     if (path === "/api/auth/login" && request.method === "POST") {
       const b = await request.json(), email = String(b.email || "").trim().toLowerCase(), password = String(b.password || "");
       const user = await env.DB.prepare("SELECT id,email,password_hash,status,role FROM users WHERE email=?").bind(email).first();
