@@ -16,7 +16,7 @@ async function verifyPassword(password, stored) {
   const actual = await hashPassword(password, p[2]);
   const a = unhex(actual.split("$")[3]), b = unhex(p[3]);
   if (a.length !== b.length) return false;
-  return crypto.subtle.timingSafeEqual(a, b);
+  let diff = 0; for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i]; return diff === 0;
 }
 async function sessionUser(request, env) {
   const raw = (request.headers.get("cookie") || "").split(";").map(x => x.trim()).find(x => x.startsWith("sis_session="))?.slice(12);
@@ -69,6 +69,16 @@ export async function onRequest({ request, env }) {
       const tokenBytes = crypto.getRandomValues(new Uint8Array(32)), token = hex(tokenBytes), digest = hex(await crypto.subtle.digest("SHA-256",enc.encode(token))), expires = Math.floor(Date.now()/1000)+1209600;
       await env.DB.prepare("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)").bind(digest,user.id,expires).run();
       return json({ ok:true, role:user.role, status:user.status, message:user.role === "seller" && user.status === "pending" ? "Seller account awaiting admin approval." : "Signed in." },200,{ "set-cookie":cookie(token) });
+    }
+    if (path === "/api/auth/change-password" && request.method === "POST") {
+      const u=await sessionUser(request,env);if(!u)return fail("Please sign in.",401);
+      const b=await request.json(),oldPassword=String(b.old_password||""),newPassword=String(b.new_password||"");
+      const row=await env.DB.prepare("SELECT password_hash FROM users WHERE id=?").bind(u.id).first();
+      if(!row||!(await verifyPassword(oldPassword,row.password_hash)))return fail("Current password is incorrect.",401);
+      if(newPassword.length<10)return fail("New password must be at least 10 characters.");
+      await env.DB.prepare("UPDATE users SET password_hash=? WHERE id=?").bind(await hashPassword(newPassword),u.id).run();
+      await env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(u.id).run();
+      return json({ok:true,message:"Password updated. Please sign in again."},200,{"set-cookie":cookie("",0)});
     }
     if (path === "/api/auth/logout" && request.method === "POST") {
       const raw=(request.headers.get("cookie")||"").split(";").map(x=>x.trim()).find(x=>x.startsWith("sis_session="))?.slice(12);
