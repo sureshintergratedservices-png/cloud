@@ -290,6 +290,12 @@ export async function onRequest({ request, env }) {
       for(const x of items.results||[])stmts.push(env.DB.prepare("UPDATE products SET stock=stock+? WHERE id=?").bind(x.quantity,x.product_id));
       await env.DB.batch(stmts);return json({ok:true,message:"Order cancelled. Stock has been restored."});
     }
+    if(path==="/api/customer/profile"&&request.method==="PATCH"){
+      const u=await requireRole(request,env,["customer"]),b=await request.json(),name=String(b.name||"").trim().slice(0,100),phone=String(b.phone||"").replace(/\D/g,"");
+      if(name.length<2||phone.length!==10)return fail("Enter your full name and valid 10-digit mobile number.");
+      await env.DB.prepare("UPDATE users SET name=?,phone=? WHERE id=? AND role='customer'").bind(name,phone,u.id).run();
+      return json({ok:true,user:{id:u.id,name,email:u.email,phone,role:"customer"}});
+    }
     if (path === "/api/orders" && request.method === "GET") {
       const u=await requireRole(request,env,["customer"]);const rows=await env.DB.prepare("SELECT o.id,o.order_number,o.status,o.total_paise,o.created_at,o.address_json,od.status AS delivery_status,dp.name AS delivery_partner_name,dp.phone AS delivery_partner_phone,dl.latitude AS delivery_latitude,dl.longitude AS delivery_longitude,dl.updated_at AS location_updated_at,COALESCE((SELECT json_group_array(json_object('product_id',oi.product_id,'name',p.name,'quantity',oi.quantity,'price_paise',oi.unit_price_paise)) FROM order_items oi JOIN products p ON p.id=oi.product_id WHERE oi.order_id=o.id),'[]') AS items_json FROM orders o LEFT JOIN order_deliveries od ON od.order_id=o.id LEFT JOIN delivery_partners dp ON dp.id=od.partner_id LEFT JOIN delivery_locations dl ON dl.order_id=o.id WHERE o.customer_id=? ORDER BY o.created_at DESC LIMIT 50").bind(u.id).all();return json({orders:rows.results||[]});
     }
