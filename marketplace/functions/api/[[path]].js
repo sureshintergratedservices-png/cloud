@@ -191,11 +191,18 @@ export async function onRequest({ request, env }) {
       if(!items.length||items.length>30)return fail("Cart is empty or too large.");
       const address=String(b.address||"").trim(),phone=String(b.phone||"").replace(/\D/g,"");
       if(address.length<8||phone.length!==10)return fail("Complete address and 10-digit phone are required.");
-      const orderId=crypto.randomUUID(),orderNumber="SIS"+Date.now().toString().slice(-8);let subtotal=0,prepared=[];
+      const orderId=crypto.randomUUID(),orderNumber="SIS"+Date.now().toString().slice(-8);let subtotal=0,prepared=[],reserved=[];
       for(const item of items){const id=String(item.product_id||""),qty=Math.floor(Number(item.quantity));if(!id||qty<1||qty>50)return fail("Invalid cart item.");const p=await env.DB.prepare("SELECT p.id,p.store_id,p.price_paise,p.stock FROM products p JOIN stores s ON s.id=p.store_id WHERE p.id=? AND p.status='active' AND s.status='active'").bind(id).first();if(!p||p.stock<qty)return fail("A product is unavailable or has insufficient stock.",409);subtotal+=p.price_paise*qty;prepared.push({p,qty});}
+      try{
+        for(const x of prepared){
+          const r=await env.DB.prepare("UPDATE products SET stock=stock-? WHERE id=? AND stock>=? AND status='active' AND store_id IN (SELECT id FROM stores WHERE status='active')").bind(x.qty,x.p.id,x.qty).run();
+          if(!r.meta?.changes){for(const y of reserved)await env.DB.prepare("UPDATE products SET stock=stock+? WHERE id=?").bind(y.qty,y.p.id).run();return fail("Stock changed while checking out. Please refresh your cart.",409);}
+          reserved.push(x);
+        }
+      }catch(e){for(const y of reserved)await env.DB.prepare("UPDATE products SET stock=stock+? WHERE id=?").bind(y.qty,y.p.id).run();throw e;}
       const statements=[env.DB.prepare("INSERT INTO orders(id,customer_id,order_number,subtotal_paise,delivery_paise,total_paise,address_json) VALUES(?,?,?,?,?,?,?)").bind(orderId,u.id,orderNumber,subtotal,0,subtotal,JSON.stringify({address,phone}))];
-      for(const x of prepared){statements.push(env.DB.prepare("INSERT INTO order_items(id,order_id,product_id,store_id,quantity,unit_price_paise) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),orderId,x.p.id,x.p.store_id,x.qty,x.p.price_paise));statements.push(env.DB.prepare("UPDATE products SET stock=stock-? WHERE id=? AND stock>=?").bind(x.qty,x.p.id,x.qty));}
-      try{await env.DB.batch(statements);}catch(e){console.error(JSON.stringify({message:"order batch failed",error:String(e)}));return fail("Could not place order. Please retry.",409);}
+      for(const x of prepared)statements.push(env.DB.prepare("INSERT INTO order_items(id,order_id,product_id,store_id,quantity,unit_price_paise) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),orderId,x.p.id,x.p.store_id,x.qty,x.p.price_paise));
+      try{await env.DB.batch(statements);}catch(e){for(const x of reserved)await env.DB.prepare("UPDATE products SET stock=stock+? WHERE id=?").bind(x.qty,x.p.id).run();console.error(JSON.stringify({message:"order batch failed",error:String(e)}));return fail("Could not place order. Please retry.",409);}
       return json({ok:true,order_number:orderNumber,total_paise:subtotal,status:"placed",payment:"cash_on_delivery"},201);
     }
     if (path === "/api/orders" && request.method === "GET") {
