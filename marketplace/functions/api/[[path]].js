@@ -184,7 +184,7 @@ export async function onRequest({ request, env }) {
     }
     if (path === "/api/customer/addresses" && request.method === "POST") {
       const u=await requireRole(request,env,["customer"]),b=await request.json();
-      const label=String(b.label||"Home").trim().slice(0,30),name=String(b.recipient_name||"").trim().slice(0,100),phone=String(b.phone||"").replace(/\\D/g,""),address=String(b.address||"").trim().slice(0,500);
+      const label=String(b.label||"Home").trim().slice(0,30),name=String(b.recipient_name||"").trim().slice(0,100),phone=String(b.phone||"").replace(/\D/g,""),address=String(b.address||"").trim().slice(0,500);
       if(name.length<2||phone.length!==10||address.length<8)return fail("Enter recipient name, valid 10-digit phone and complete address.");
       const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM customer_addresses WHERE customer_id=?").bind(u.id).first();
       if(Number(count?.n||0)>=10)return fail("You can save up to 10 delivery addresses.");
@@ -196,7 +196,7 @@ export async function onRequest({ request, env }) {
     if (path.startsWith("/api/customer/addresses/") && request.method === "PATCH") {
       const u=await requireRole(request,env,["customer"]),id=path.split("/").pop(),b=await request.json();
       const row=await env.DB.prepare("SELECT id FROM customer_addresses WHERE id=? AND customer_id=?").bind(id,u.id).first();if(!row)return fail("Address not found.",404);
-      const label=String(b.label||"Home").trim().slice(0,30),name=String(b.recipient_name||"").trim().slice(0,100),phone=String(b.phone||"").replace(/\\D/g,""),address=String(b.address||"").trim().slice(0,500);
+      const label=String(b.label||"Home").trim().slice(0,30),name=String(b.recipient_name||"").trim().slice(0,100),phone=String(b.phone||"").replace(/\D/g,""),address=String(b.address||"").trim().slice(0,500);
       if(name.length<2||phone.length!==10||address.length<8)return fail("Enter recipient name, valid 10-digit phone and complete address.");
       const statements=[];if(b.is_default)statements.push(env.DB.prepare("UPDATE customer_addresses SET is_default=0 WHERE customer_id=?").bind(u.id));
       statements.push(env.DB.prepare("UPDATE customer_addresses SET label=?,recipient_name=?,phone=?,address=?,is_default=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND customer_id=?").bind(label||"Home",name,phone,address,b.is_default?1:0,id,u.id));
