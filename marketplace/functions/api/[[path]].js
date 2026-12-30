@@ -88,7 +88,7 @@ export async function onRequest({ request, env }) {
       const otp = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
       const digest = hex(await crypto.subtle.digest("SHA-256", enc.encode(email + ":" + otp + ":" + env.SIS_ADMIN_OTP_SECRET)));
       const response = await fetch(env.SIS_ADMIN_OTP_SCRIPT_URL, { method:"POST", redirect:"follow", headers:{"content-type":"application/json"}, body:JSON.stringify({secret:env.SIS_ADMIN_OTP_SECRET,otp}) });
-      if (!response.ok) return fail("Could not send OTP email. Please try again later.", 502);
+      if (!response.ok) { console.error(JSON.stringify({message:"SIS OTP mail endpoint rejected request",status:response.status,contentType:response.headers.get("content-type")||""})); return fail("OTP email service returned HTTP " + response.status + ". Check the Google Apps Script web-app deployment permissions and URL.", 502); }
       const mailResult = await response.json().catch(() => null);
       if (!mailResult || mailResult.ok !== true) return fail("Gmail did not confirm OTP delivery. Check the Apps Script deployment.", 502);
       await env.DB.prepare("INSERT INTO admin_login_otps(email,otp_hash,expires_at,attempts,last_sent_at) VALUES(?,?,?,0,?) ON CONFLICT(email) DO UPDATE SET otp_hash=excluded.otp_hash,expires_at=excluded.expires_at,attempts=0,last_sent_at=excluded.last_sent_at").bind(email,digest,now+300,now).run();
