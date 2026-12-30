@@ -177,6 +177,38 @@ export async function onRequest({ request, env }) {
       const u=await sessionUser(request,env); if(!u)return fail("Please sign in.",401);
       const {password_hash,...safe}=u; return json({user:safe});
     }
+    if (path === "/api/customer/addresses" && request.method === "GET") {
+      const u=await requireRole(request,env,["customer"]);
+      const rows=await env.DB.prepare("SELECT id,label,recipient_name,phone,address,is_default,created_at FROM customer_addresses WHERE customer_id=? ORDER BY is_default DESC,created_at DESC").bind(u.id).all();
+      return json({addresses:rows.results||[]});
+    }
+    if (path === "/api/customer/addresses" && request.method === "POST") {
+      const u=await requireRole(request,env,["customer"]),b=await request.json();
+      const label=String(b.label||"Home").trim().slice(0,30),name=String(b.recipient_name||"").trim().slice(0,100),phone=String(b.phone||"").replace(/\\D/g,""),address=String(b.address||"").trim().slice(0,500);
+      if(name.length<2||phone.length!==10||address.length<8)return fail("Enter recipient name, valid 10-digit phone and complete address.");
+      const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM customer_addresses WHERE customer_id=?").bind(u.id).first();
+      if(Number(count?.n||0)>=10)return fail("You can save up to 10 delivery addresses.");
+      const id=crypto.randomUUID(),makeDefault=!!b.is_default||Number(count?.n||0)===0;
+      const statements=[];if(makeDefault)statements.push(env.DB.prepare("UPDATE customer_addresses SET is_default=0 WHERE customer_id=?").bind(u.id));
+      statements.push(env.DB.prepare("INSERT INTO customer_addresses(id,customer_id,label,recipient_name,phone,address,is_default) VALUES(?,?,?,?,?,?,?)").bind(id,u.id,label||"Home",name,phone,address,makeDefault?1:0));
+      await env.DB.batch(statements);return json({ok:true,id},201);
+    }
+    if (path.startsWith("/api/customer/addresses/") && request.method === "PATCH") {
+      const u=await requireRole(request,env,["customer"]),id=path.split("/").pop(),b=await request.json();
+      const row=await env.DB.prepare("SELECT id FROM customer_addresses WHERE id=? AND customer_id=?").bind(id,u.id).first();if(!row)return fail("Address not found.",404);
+      const label=String(b.label||"Home").trim().slice(0,30),name=String(b.recipient_name||"").trim().slice(0,100),phone=String(b.phone||"").replace(/\\D/g,""),address=String(b.address||"").trim().slice(0,500);
+      if(name.length<2||phone.length!==10||address.length<8)return fail("Enter recipient name, valid 10-digit phone and complete address.");
+      const statements=[];if(b.is_default)statements.push(env.DB.prepare("UPDATE customer_addresses SET is_default=0 WHERE customer_id=?").bind(u.id));
+      statements.push(env.DB.prepare("UPDATE customer_addresses SET label=?,recipient_name=?,phone=?,address=?,is_default=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND customer_id=?").bind(label||"Home",name,phone,address,b.is_default?1:0,id,u.id));
+      await env.DB.batch(statements);return json({ok:true});
+    }
+    if (path.startsWith("/api/customer/addresses/") && request.method === "DELETE") {
+      const u=await requireRole(request,env,["customer"]),id=path.split("/").pop();
+      const row=await env.DB.prepare("SELECT is_default FROM customer_addresses WHERE id=? AND customer_id=?").bind(id,u.id).first();if(!row)return fail("Address not found.",404);
+      await env.DB.prepare("DELETE FROM customer_addresses WHERE id=? AND customer_id=?").bind(id,u.id).run();
+      if(row.is_default){const next=await env.DB.prepare("SELECT id FROM customer_addresses WHERE customer_id=? ORDER BY created_at DESC LIMIT 1").bind(u.id).first();if(next)await env.DB.prepare("UPDATE customer_addresses SET is_default=1 WHERE id=? AND customer_id=?").bind(next.id,u.id).run();}
+      return json({ok:true});
+    }
     if (path === "/api/seller/products" && request.method === "GET") {
       const u=await requireRole(request,env,["seller"]);
       const rows=await env.DB.prepare("SELECT id,name,description,price_paise,mrp_paise,stock,image_url,status,created_at FROM products WHERE store_id=? ORDER BY created_at DESC").bind(u.store_id).all();
