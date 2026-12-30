@@ -40,3 +40,39 @@ body.seller-portal .lead h3{font-size:15px!important}
 body.seller-portal table{font-size:12px!important}
 body.seller-portal footer{font-size:11px!important;padding:22px 12px!important}
 @media(max-width:560px){body.seller-portal h1{font-size:21px!important}body.seller-portal .panel{padding:13px!important}body.seller-portal main{padding:0 10px!important}}
+
+/* SIS Seller dashboard — structured account workspace */
+body.seller-portal{background:#f4f7fb!important;color:#172b42!important}
+.seller-portal .seller-welcome{display:flex;justify-content:space-between;align-items:center;gap:18px;padding:24px 26px;margin:4px 0 16px;border-radius:18px;background:linear-gradient(120deg,#102a43,#174b62);color:#fff;box-shadow:0 12px 28px #102a4320}
+.seller-portal .seller-welcome h1{color:#fff!important;font-size:28px!important;margin:5px 0}
+.seller-portal .seller-welcome .eyebrow{color:#8ee5d6}
+.seller-portal .seller-welcome .muted{color:#d2e2ec!important}
+.seller-portal .seller-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.seller-portal .live-pill{border:1px solid #ffffff40;border-radius:30px;padding:8px 11px;font-size:11px;color:#bdf5e7}
+.seller-portal .seller-nav{position:sticky;top:0;z-index:5;display:flex;gap:8px;overflow:auto;padding:10px 0;background:#f4f7fb}
+.seller-portal .seller-nav a{white-space:nowrap;text-decoration:none;color:#24506b;background:#fff;border:1px solid #dce6ee;border-radius:9px;padding:9px 13px;font-size:12px;font-weight:750}
+.seller-portal .seller-nav a:hover{background:#e8f5f3;color:#087f75}
+.seller-portal .seller-section{background:#fff;border:1px solid #e1e9f0;border-radius:16px;padding:20px;margin:14px 0;box-shadow:0 7px 22px #17324d08;scroll-margin-top:70px}
+.seller-portal .section-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
+.seller-portal .section-heading h2{margin:2px 0 0;font-size:19px!important}
+.seller-portal .section-heading .eyebrow{margin:0}
+.seller-portal .seller-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+.seller-portal .seller-stats .stat{background:#f8fbfd;border-color:#e5edf3}
+.seller-portal .seller-stats .stat b{color:#123e59}
+.seller-portal .account-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px}
+.seller-portal .account-tile{min-width:0;background:#f7fafc;border:1px solid #e4edf3;border-radius:12px;padding:14px}
+.seller-portal .account-tile span,.seller-portal .account-tile small{display:block;color:#66798b;font-size:11px!important}
+.seller-portal .account-tile b{display:block;color:#123e59;font-size:21px!important;margin:7px 0;overflow-wrap:anywhere}
+.seller-portal .account-foot{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0;padding:13px;background:#f0f7f8;border-radius:11px}
+.seller-portal .account-foot>div{flex:1;min-width:180px}
+.seller-portal .account-foot span,.seller-portal .account-foot b{display:block}
+.seller-portal .account-foot b{font-size:13px;margin-top:4px}
+.seller-portal .subheading{font-size:14px!important;margin:17px 0 9px}
+.seller-portal .seller-section .lead{background:#fff}
+.seller-portal .seller-section .lead-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.seller-portal .seller-section .form-grid{align-items:end}
+.seller-portal #my-subscription{padding:15px;border:1px solid #e1eaf0;border-radius:12px;background:#f9fbfd}
+.seller-portal #my-payments{margin-top:8px}
+.seller-portal #notice{position:sticky;bottom:8px;z-index:4;background:#fff;padding:9px 12px;border-radius:9px;box-shadow:0 4px 16px #17324d14}
+@media(max-width:850px){.seller-portal .account-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.seller-portal .seller-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.seller-portal .seller-welcome{align-items:flex-start;flex-direction:column;padding:18px}.seller-portal .seller-welcome h1{font-size:23px!important}.seller-portal .seller-actions{width:100%;justify-content:space-between}.seller-portal .seller-section{padding:14px}.seller-portal .account-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.seller-portal .account-tile{padding:10px}.seller-portal .account-tile b{font-size:18px!important}.seller-portal .seller-section .lead-grid{grid-template-columns:1fr}.seller-portal .section-heading{align-items:flex-start;flex-direction:column}}
