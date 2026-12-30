@@ -49,13 +49,36 @@ async function renderAccountSummary(){
 }
 
 async function loadMySubscription(){
- const [s,planData]=await Promise.all([api('subscriptions'),api('seller-plans')]);const plan=planData.plan;
- const current=s.subscriptions.find(x=>x.status==='active'&&new Date(x.start_at)<=new Date()&&new Date(x.end_at)>new Date());
+ const [s,planData,paymentData]=await Promise.all([api('subscriptions'),api('seller-plans'),api('subscription-payments')]);
+ const plan=planData.plan, allSubs=s.subscriptions||[], allPayments=paymentData.payments||[];
+ const now=new Date(),current=allSubs.find(x=>x.status==='active'&&new Date(x.start_at)<=now&&new Date(x.end_at)>now);
+ const pending=allPayments.find(p=>p.status==='pending');
+ const settings=paymentSettings||{};
+ const amount=Number(plan?.price_paise||0);
+ const upiId=String(settings.upiId||'').trim(),payee=String(settings.payeeName||'SURESH INTEGRATED SERVICES').trim();
+ const demo=!!settings.demoMode||!upiId||upiId==='demo@sis.invalid';
+ const upiLink=!demo&&amount>0?'upi://pay?pa='+encodeURIComponent(upiId)+'&pn='+encodeURIComponent(payee)+'&am='+(amount/100).toFixed(2)+'&cu=INR&tn='+encodeURIComponent('SIS Seller Subscription'): '';
  const box=$('#my-subscription');
- if(current){box.innerHTML='<p><b>Status:</b> <span class="pill active">ACTIVE</span></p><p><b>Plan:</b> '+esc(current.billing_cycle)+' · <b>Lead Limit:</b> '+(current.lead_limit||'Unlimited')+'</p><p><b>Paid Amount:</b> '+money(current.amount_paise)+' · <b>Payment Mode:</b> '+esc(current.payment_mode)+'</p><p><b>Valid From:</b> '+new Date(current.start_at).toLocaleString()+'</p><p><b>Expiry:</b> '+new Date(current.end_at).toLocaleString()+' · <b>Days Left:</b> '+Number(Math.max(0,Math.ceil((new Date(current.end_at)-Date.now())/86400000)))+'</p>';return;}
- const settings=paymentSettings;
-  box.innerHTML='<p class="locked">Your subscription is not active. Please contact SIS Admin for your plan and activation.</p><p class="muted">Your plan: '+(plan?esc(plan.billing_cycle)+' · '+money(plan.price_paise)+' · '+plan.lead_limit+' leads':'Not configured')+'</p><p class="muted">Pay the configured amount and submit your UTR below.</p><div class="payment-box"><b>Payment Details</b><p>'+esc(settings.payeeName||'SURESH INTEGRATED SERVICES')+'<br>UPI ID: '+esc(settings.upiId||'Not configured')+'</p><p>'+esc(settings.instructions||'Pay the subscription amount and submit UTR.')+'</p>'+(settings.qrDataUrl?'<img src="'+esc(settings.qrDataUrl)+'" alt="Payment QR">':'')+'<form id="subscription-pay-form"><label>UTR / Transaction ID<input name="utr" required minlength="6" maxlength="40"></label><button>Submit Subscription Payment</button></form></div>';
- const form=$('#subscription-pay-form');form.onsubmit=async e=>{e.preventDefault();try{await api('subscription-payments',{method:'POST',body:JSON.stringify({utr:new FormData(form).get('utr')})});notify('Payment submitted. Subscription starts after Admin approval.');await loadMyPayments();}catch(err){notify(err.message,true);}};
+ let currentHtml=current
+  ? '<div class="account-foot"><div><span class="muted small">Current Plan</span><b>'+esc(String(current.billing_cycle||'Plan').toUpperCase())+'</b></div><div><span class="muted small">Current Status</span><b><span class="pill active">ACTIVE</span></b></div><div><span class="muted small">Paid Amount</span><b>'+money(current.amount_paise)+'</b></div><div><span class="muted small">Lead Limit</span><b>'+(current.lead_limit||'Unlimited')+'</b></div><div><span class="muted small">Valid From</span><b>'+new Date(current.start_at).toLocaleString()+'</b></div><div><span class="muted small">Expiry</span><b>'+new Date(current.end_at).toLocaleString()+'</b></div><div><span class="muted small">Days Left</span><b>'+Math.max(0,Math.ceil((new Date(current.end_at)-Date.now())/86400000))+'</b></div></div>'
+  : '<p class="locked">Your subscription is not active. Pay the configured plan amount below; the plan starts only after SIS Admin approves your payment.</p>';
+ const paymentStatus=pending
+  ? '<div class="notice"><b>Payment verification pending.</b> Your UTR: '+esc(pending.utr||'—')+' · Amount: '+money(pending.amount_paise)+'. Please wait for SIS Admin approval; do not pay again.</div>'
+  : '';
+ let payHtml='';
+ if(pending){payHtml=paymentStatus;}
+ else if(demo){payHtml='<div class="payment-box"><b>Subscription Payment</b><p class="locked">Online payment is not ready yet. SIS Admin must add the real UPI ID and QR code in Admin → Payment Settings. Please do not transfer money to the demo details.</p></div>';}
+ else if(!plan||amount<=0){payHtml='<div class="payment-box"><b>Subscription Payment</b><p class="muted">SIS Admin has not set your subscription amount yet. Please contact SIS Admin.</p></div>';}
+ else{
+  payHtml='<div class="payment-box"><b>'+(current?'Renew / Extend Subscription':'Activate Subscription')+'</b><p><b>Payee:</b> '+esc(payee)+'<br><b>UPI ID:</b> <span id="seller-upi-id">'+esc(upiId)+'</span><br><b>Amount:</b> '+money(amount)+'<br><b>Plan:</b> '+esc(plan.billing_cycle)+' · <b>Lead limit:</b> '+(plan.lead_limit||'Unlimited')+'</p>'+
+   (settings.qrDataUrl?'<img class="seller-payment-qr" src="'+esc(settings.qrDataUrl)+'" alt="Scan SIS UPI QR code">':'<p class="muted small">QR code is not uploaded. You can pay using the UPI ID below.</p>')+
+   '<div class="top-actions"><button type="button" class="secondary" id="copy-seller-upi">Copy UPI ID</button>'+(upiLink?'<a class="button-link" href="'+esc(upiLink)+'">Open UPI App</a>':'')+'</div>'+
+   '<p class="muted small">'+esc(settings.instructions||'Pay the exact amount and submit the UTR / transaction ID.')+'</p>'+
+   '<form id="subscription-pay-form" class="form-grid"><label>UTR / Transaction ID<input name="utr" required minlength="6" maxlength="40" placeholder="Enter UPI transaction reference"></label><button type="submit">Submit Payment for Admin Approval</button></form></div>';
+ }
+ box.innerHTML=currentHtml+payHtml;
+ const copy=$('#copy-seller-upi');if(copy)copy.onclick=async()=>{try{await navigator.clipboard.writeText(upiId);notify('UPI ID copied.');}catch{notify('Copy not available. Select and copy the UPI ID shown above.',true);}};
+ const form=$('#subscription-pay-form');if(form)form.onsubmit=async e=>{e.preventDefault();const btn=form.querySelector('button[type="submit"]');btn.disabled=true;try{await api('subscription-payments',{method:'POST',body:JSON.stringify({utr:new FormData(form).get('utr')})});notify('Payment reference submitted. Subscription starts after Admin approval.');await Promise.all([loadMyPayments(),loadMySubscription()]);}catch(err){notify(err.message,true);}finally{btn.disabled=false;}};
 }
 
 let sellerLeadRows=[];
