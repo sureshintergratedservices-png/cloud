@@ -245,7 +245,7 @@ export async function onRequest({ request, env }) {
       return json({ok:true,id,message:"Product published from SIS Official Store."},201);
     }
     if (path === "/api/admin/products" && request.method === "GET") {
-      await requireRole(request,env,["admin"]);const rows=await env.DB.prepare("SELECT p.id,p.name,p.price_paise,p.mrp_paise,p.stock,p.status,s.name AS store_name FROM products p JOIN stores s ON s.id=p.store_id ORDER BY p.created_at DESC LIMIT 200").all();return json({products:rows.results||[]});
+      await requireRole(request,env,["admin"]);const rows=await env.DB.prepare("SELECT p.id,p.name,p.price_paise,p.mrp_paise,p.stock,p.status,p.is_demo,s.name AS store_name FROM products p JOIN stores s ON s.id=p.store_id ORDER BY p.created_at DESC LIMIT 200").all();return json({products:rows.results||[]});
     }
     if (path.startsWith("/api/admin/products/") && request.method === "PATCH") {
       await requireRole(request,env,["admin"]);const id=path.split("/").pop(),b=await request.json();
