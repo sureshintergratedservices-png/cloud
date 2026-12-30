@@ -210,9 +210,9 @@ export async function onRequest({request,env}){
     released+=daily;
     await env.DB.prepare("UPDATE seller_controls SET released_count=?,last_release_date=?,updated_at=CURRENT_TIMESTAMP WHERE seller_id=?").bind(released,today,user.id).run();
    }
-   if(!control||!control.admin_approved)accessMessage=control?.notification||'Your account is awaiting SIS Admin approval. Please contact SIS.';
+   if(Number(control?.due_amount_paise||0)>0||!active)accessMessage='Payment due. Your new leads are paused until SIS Admin confirms your payment.';
+   else if(!control||!control.admin_approved)accessMessage=control?.notification||'Your account is awaiting SIS Admin approval. Please contact SIS.';
    else if(control.paused)accessMessage=control.notification||'Your account is paused by SIS Admin. Please contact SIS.';
-   else if(Number(control.due_amount_paise||0)>0||!active)accessMessage=control.notification||'Payment due. Your new leads are paused until SIS Admin confirms your payment.';
    else if(!daily)accessMessage='Your daily lead limit is 0. Please contact SIS Admin.';
    const r=await env.DB.prepare("SELECT * FROM (SELECT a.id assignment_id,l.serial_no,l.category,l.city,l.state,l.requirement,l.price_paise,l.created_at,a.assigned_at,l.customer_name,l.mobile,l.budget,l.machine_type,l.lead_date,l.notes,a.seller_status,a.seller_notes,a.follow_up_at,1 unlocked,ROW_NUMBER() OVER(ORDER BY a.assigned_at ASC,a.id ASC) rn FROM assignments a JOIN leads l ON l.id=a.lead_id WHERE a.seller_id=? AND l.status='active') WHERE rn<=? ORDER BY assigned_at DESC").bind(user.id,released).all();
    return json({leads:r.results,subscription:active,dailyLimit:daily,releasedCount:released,accessMessage});
