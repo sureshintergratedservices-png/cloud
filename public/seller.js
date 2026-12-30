@@ -67,7 +67,13 @@ async function loadMySubscription(){
   : '';
  let payHtml='';
  if(pending){payHtml=paymentStatus;}
- else if(demo){payHtml='<div class="payment-box"><b>Subscription Payment</b><p class="locked">Online payment is not ready yet. SIS Admin must add the real UPI ID and QR code in Admin → Payment Settings. Please do not transfer money to the demo details.</p></div>';}
+ else if(demo){
+  payHtml='<div class="payment-box"><b>Subscription Payment · TEST MODE</b><div class="notice"><b>DEMO ONLY — DO NOT TRANSFER MONEY.</b> This is a display/test setup, not a live payment request.</div><p><b>Test Payee:</b> '+esc(payee)+'<br><b>Test UPI ID:</b> <span id="seller-upi-id">'+esc(upiId||'Not configured')+'</span><br><b>Plan Amount:</b> '+(amount>0?money(amount):'Not set')+'<br><b>Plan:</b> '+esc(plan?.billing_cycle||'Not configured')+'</p>'+
+   (settings.qrDataUrl?'<img class="seller-payment-qr" src="'+esc(settings.qrDataUrl)+'" alt="Demo SIS UPI QR code">':'<p class="muted small">Demo QR code is not uploaded in Admin → Payment Settings yet.</p>')+
+   '<div class="top-actions"><button type="button" class="secondary" id="copy-seller-upi">Copy Test UPI ID</button></div>'+
+   '<p class="muted small">'+esc(settings.instructions||'TEST MODE ONLY — DO NOT TRANSFER MONEY.')+'</p>'+
+   (plan&&amount>0?'<form id="subscription-pay-form" class="form-grid"><label>Test UTR / Reference<input name="utr" required minlength="6" maxlength="40" placeholder="Enter a test reference only"></label><button type="submit">Submit Test Reference for Admin Review</button></form>':'<p class="muted small">Set a subscription plan amount in Admin → Plans to test reference submission.</p>')+'</div>';
+ }
  else if(!plan||amount<=0){payHtml='<div class="payment-box"><b>Subscription Payment</b><p class="muted">SIS Admin has not set your subscription amount yet. Please contact SIS Admin.</p></div>';}
  else{
   payHtml='<div class="payment-box"><b>'+(current?'Renew / Extend Subscription':'Activate Subscription')+'</b><p><b>Payee:</b> '+esc(payee)+'<br><b>UPI ID:</b> <span id="seller-upi-id">'+esc(upiId)+'</span><br><b>Amount:</b> '+money(amount)+'<br><b>Plan:</b> '+esc(plan.billing_cycle)+' · <b>Lead limit:</b> '+(plan.lead_limit||'Unlimited')+'</p>'+
