@@ -199,6 +199,12 @@ export async function onRequest({ request, env }) {
       const rows=await env.DB.prepare("SELECT o.id,o.order_number,o.status,o.total_paise,o.address_json,o.created_at,od.status AS delivery_status,od.fee_paise FROM orders o LEFT JOIN order_deliveries od ON od.order_id=o.id WHERE (od.partner_id=? AND od.status NOT IN ('delivered','cancelled')) OR (od.id IS NULL AND o.status IN ('confirmed','packed')) ORDER BY o.created_at ASC LIMIT 100").bind(deliveryUser.id).all();
       return json({orders:rows.results||[]});
     }
+    if(path==="/api/delivery/earnings"&&request.method==="GET"){
+      if(!deliveryUser)return fail("Please sign in as a delivery partner.",401);
+      const row=await env.DB.prepare("SELECT COUNT(*) AS completed,COALESCE(SUM(fee_paise),0) AS total_paise FROM order_deliveries WHERE partner_id=? AND status='delivered'").bind(deliveryUser.id).first();
+      const pending=await env.DB.prepare("SELECT COUNT(*) AS active FROM order_deliveries WHERE partner_id=? AND status NOT IN ('delivered','cancelled')").bind(deliveryUser.id).first();
+      return json({completed_deliveries:row.completed,earned_paise:row.total_paise,active_deliveries:pending.active});
+    }
     if(path.startsWith("/api/delivery/orders/")&&request.method==="PATCH"){
       if(!deliveryUser)return fail("Please sign in as a delivery partner.",401);
       const id=path.split("/").pop(),b=await request.json(),status=String(b.status||"");
