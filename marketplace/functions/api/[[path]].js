@@ -70,7 +70,7 @@ export async function onRequest({ request, env }) {
       const aa=new Uint8Array(a),bb=new Uint8Array(b);let diff=0;for(let i=0;i<aa.length;i++)diff|=aa[i]^bb[i];
       if(diff!==0)return fail("Invalid setup key.",403);
       const email=String(bdy.email||"").trim().toLowerCase(),password=String(bdy.new_password||"");
-      if(!/^\\S+@\\S+\\.\\S+$/.test(email)||password.length<12)return fail("Enter the admin email and a new password of at least 12 characters.");
+      if(!/^\S+@\S+\.\S+$/.test(email)||password.length<12)return fail("Enter the admin email and a new password of at least 12 characters.");
       const admin=await env.DB.prepare("SELECT id FROM users WHERE email=? AND role='admin'").bind(email).first();
       if(!admin)return fail("Admin account not found for this email.",404);
       await env.DB.batch([
