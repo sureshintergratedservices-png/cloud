@@ -42,7 +42,7 @@ export async function onRequest({ request, env }) {
     }
     if (path === "/api/categories" && request.method === "GET") {
       const rows=await env.DB.prepare("SELECT id,name,slug,icon FROM categories ORDER BY name").all();
-      return json({categories:rows.results||[]},{});
+      return json({categories:rows.results||[]});
     }
     if (path === "/api/products" && request.method === "GET") {
       const rows = await env.DB.prepare("SELECT p.id,p.name,p.description,p.price_paise,p.mrp_paise,p.stock,p.image_url,c.name AS category,s.name AS seller,s.slug AS store_slug FROM products p JOIN stores s ON s.id=p.store_id LEFT JOIN categories c ON c.id=p.category_id WHERE p.status='active' AND s.status='active' AND p.stock>0 ORDER BY p.created_at DESC LIMIT 100").all();
