@@ -75,6 +75,45 @@ export async function onRequest({ request, env }) {
       ]);
       return json({ok:true,message:"Admin password reset successfully. Sign in with your new password."});
     }
+    if (path === "/api/admin/otp/send" && request.method === "POST") {
+      const email = "sureshintergratedservices@gmail.com";
+      const b = await request.json().catch(() => ({}));
+      if (String(b.email || "").trim().toLowerCase() !== email) return fail("Only the registered SIS admin email can receive an OTP.", 403);
+      if (!env.SIS_ADMIN_OTP_SCRIPT_URL || !env.SIS_ADMIN_OTP_SECRET) return fail("Admin OTP email is not configured yet. Contact SIS setup.", 503);
+      const admin = await env.DB.prepare("SELECT id FROM users WHERE email=? AND role='admin' AND status='active'").bind(email).first();
+      if (!admin) return fail("SIS admin account was not found or is inactive.", 404);
+      const now = Math.floor(Date.now()/1000);
+      const prior = await env.DB.prepare("SELECT last_sent_at FROM admin_login_otps WHERE email=?").bind(email).first();
+      if (prior && now - Number(prior.last_sent_at) < 60) return fail("Please wait 60 seconds before requesting another OTP.", 429);
+      const otp = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
+      const digest = hex(await crypto.subtle.digest("SHA-256", enc.encode(email + ":" + otp + ":" + env.SIS_ADMIN_OTP_SECRET)));
+      const response = await fetch(env.SIS_ADMIN_OTP_SCRIPT_URL, { method:"POST", redirect:"follow", headers:{"content-type":"application/json"}, body:JSON.stringify({secret:env.SIS_ADMIN_OTP_SECRET,otp}) });
+      if (!response.ok) return fail("Could not send OTP email. Please try again later.", 502);
+      const mailResult = await response.json().catch(() => null);
+      if (!mailResult || mailResult.ok !== true) return fail("Gmail did not confirm OTP delivery. Check the Apps Script deployment.", 502);
+      await env.DB.prepare("INSERT INTO admin_login_otps(email,otp_hash,expires_at,attempts,last_sent_at) VALUES(?,?,?,0,?) ON CONFLICT(email) DO UPDATE SET otp_hash=excluded.otp_hash,expires_at=excluded.expires_at,attempts=0,last_sent_at=excluded.last_sent_at").bind(email,digest,now+300,now).run();
+      return json({ok:true,message:"OTP sent to your SIS Gmail. It expires in 5 minutes."});
+    }
+    if (path === "/api/admin/otp/verify" && request.method === "POST") {
+      const email = "sureshintergratedservices@gmail.com";
+      const b = await request.json().catch(() => ({}));
+      const otp = String(b.otp || "").trim();
+      if (String(b.email || "").trim().toLowerCase() !== email || !/^\\d{6}$/.test(otp)) return fail("Enter the six-digit OTP sent to the SIS admin email.");
+      const row = await env.DB.prepare("SELECT otp_hash,expires_at,attempts FROM admin_login_otps WHERE email=?").bind(email).first();
+      const now = Math.floor(Date.now()/1000);
+      if (!row || Number(row.expires_at) < now) { await env.DB.prepare("DELETE FROM admin_login_otps WHERE email=?").bind(email).run(); return fail("OTP expired. Request a new OTP.", 401); }
+      if (Number(row.attempts) >= 5) { await env.DB.prepare("DELETE FROM admin_login_otps WHERE email=?").bind(email).run(); return fail("Too many incorrect attempts. Request a new OTP.", 429); }
+      const digest = hex(await crypto.subtle.digest("SHA-256", enc.encode(email + ":" + otp + ":" + env.SIS_ADMIN_OTP_SECRET)));
+      if (digest !== row.otp_hash) { await env.DB.prepare("UPDATE admin_login_otps SET attempts=attempts+1 WHERE email=?").bind(email).run(); return fail("Incorrect OTP. Please check the email and try again.", 401); }
+      const admin = await env.DB.prepare("SELECT id FROM users WHERE email=? AND role='admin' AND status='active'").bind(email).first();
+      if (!admin) return fail("SIS admin account was not found or is inactive.", 404);
+      await env.DB.prepare("DELETE FROM admin_login_otps WHERE email=?").bind(email).run();
+      const token = hex(crypto.getRandomValues(new Uint8Array(32)));
+      const tokenHash = hex(await crypto.subtle.digest("SHA-256", enc.encode(token)));
+      const expires = now + 1209600;
+      await env.DB.prepare("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)").bind(tokenHash,admin.id,expires).run();
+      return json({ok:true,role:"admin",message:"Admin login successful."},200,{"set-cookie":cookie(token)});
+    }
     if (path === "/api/auth/register" && request.method === "POST") {
       const b = await request.json();
       const email = String(b.email || "").trim().toLowerCase(), name = String(b.name || "").trim(), password = String(b.password || ""), phone = String(b.phone || "").replace(/\D/g,"");
@@ -95,6 +134,7 @@ export async function onRequest({ request, env }) {
       const b = await request.json(), email = String(b.email || "").trim().toLowerCase(), password = String(b.password || "");
       const user = await env.DB.prepare("SELECT id,email,password_hash,status,role FROM users WHERE email=?").bind(email).first();
       if (!user || !(await verifyPassword(password,user.password_hash))) return fail("Email or password is incorrect.", 401);
+      if (user.role === "admin") return fail("Admin login now uses Gmail OTP. Open the Admin Login page and request an OTP.", 403);
       if (user.status === "suspended" || user.status === "blocked") return fail("This account is disabled. Contact SIS support.", 403);
       const tokenBytes = crypto.getRandomValues(new Uint8Array(32)), token = hex(tokenBytes), digest = hex(await crypto.subtle.digest("SHA-256",enc.encode(token))), expires = Math.floor(Date.now()/1000)+1209600;
       await env.DB.prepare("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)").bind(digest,user.id,expires).run();
