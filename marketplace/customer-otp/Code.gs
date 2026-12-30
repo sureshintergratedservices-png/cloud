@@ -1,11 +1,8 @@
 /**
  * SIS Marketplace Gmail OTP sender (Admin + Customer).
- *
- * This file replaces the Code.gs in the EXISTING SIS Admin OTP Apps Script.
- * Keep the existing Script Property:
- *   SIS_ADMIN_OTP_SECRET = the same secret already configured in Cloudflare.
- *
- * After replacing this file, Deploy -> Manage deployments -> Edit -> New version -> Deploy.
+ * Replace the existing Code.gs in the SIS Admin OTP Apps Script.
+ * Keep Script Property SIS_ADMIN_OTP_SECRET unchanged.
+ * Then Deploy -> Manage deployments -> Edit -> New version -> Deploy.
  * The existing Web App URL stays the same.
  */
 function doPost(e) {
@@ -16,19 +13,18 @@ function doPost(e) {
       return output({ ok: false, error: "Unauthorized request." });
     }
 
-    // Admin requests send no "to" field and continue to go to the SIS admin Gmail.
-    // Customer requests include "to" and receive their own one-time login code.
+    // Admin requests omit "to"; customer requests supply their email in "to".
     const isCustomer = !!data.to;
     const to = String(data.to || "sureshintergratedservices@gmail.com").trim().toLowerCase();
     const otp = String(data.otp || "").trim();
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(to) || !/^\\d{6}$/.test(otp)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to) || !/^\d{6}$/.test(otp)) {
       return output({ ok: false, error: "Invalid recipient or OTP." });
     }
 
     const subject = isCustomer ? "Your SIS Marketplace login OTP" : "SIS Admin Login OTP";
     const body =
-      "Your SIS " + (isCustomer ? "Marketplace" : "Admin") + " verification code is " + otp + ".\\n\\n" +
-      "This code expires in 5 minutes. Do not share it with anyone.\\n\\n" +
+      "Your SIS " + (isCustomer ? "Marketplace" : "Admin") + " verification code is " + otp + ".\n\n" +
+      "This code expires in 5 minutes. Do not share it with anyone.\n\n" +
       "If you did not request this code, you can ignore this email.";
     const htmlBody =
       '<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px;color:#222">' +
